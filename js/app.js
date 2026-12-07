@@ -6,16 +6,16 @@ const POS_LONG = { 1: 'ピッチャー', 2: 'キャッチャー', 3: 'ファー�
 const POS_NAME = { 1: '投手', 2: '捕手', 3: '一塁手', 4: '二塁手', 5: '三塁手', 6: '遊撃手', 7: '左翼手', 8: '中堅手', 9: '右翼手' };
 const BASE_NAME = ['一塁', '二塁', '三塁', 'ホーム'];
 
-const HIT_TYPES = ['single', 'double', 'triple', 'homerun'];
+const HIT_TYPES = ['single', 'bunthit', 'double', 'triple', 'homerun'];
 const RUNNER_ONLY = ['steal', 'wildpitch', 'pickoff'];
-const ASK_FIELDER = ['single', 'double', 'triple', 'homerun', 'groundout', 'flyout', 'lineout', 'sacrifice', 'sacfly', 'error', 'fc'];
+const ASK_FIELDER = ['single', 'bunthit', 'double', 'triple', 'homerun', 'groundout', 'flyout', 'lineout', 'sacrifice', 'sacfly', 'error', 'fc'];
 const NOT_AT_BAT = ['walk', 'hbp', 'sacrifice', 'sacfly'];
 const BATTER_DEFAULT = {
-  single: 0, double: 1, triple: 2, homerun: 3, walk: 0, hbp: 0, error: 0, fc: 0,
+  single: 0, bunthit: 0, double: 1, triple: 2, homerun: 3, walk: 0, hbp: 0, error: 0, fc: 0,
   strikeout: 'out', groundout: 'out', flyout: 'out', lineout: 'out', sacrifice: 'out', sacfly: 'out'
 };
 const CATEGORY = {
-  single: 'hit', double: 'hit', triple: 'hit', homerun: 'hit',
+  single: 'hit', bunthit: 'hit', double: 'hit', triple: 'hit', homerun: 'hit',
   strikeout: 'out', groundout: 'out', flyout: 'out', lineout: 'out', sacrifice: 'out', sacfly: 'out',
   walk: 'other', hbp: 'other', error: 'other', fc: 'other',
   steal: 'run', wildpitch: 'run', pickoff: 'run'
@@ -33,6 +33,7 @@ function shortNotation(type, f, dp) {
   if (dp && ['groundout', 'flyout', 'lineout'].includes(type)) return (p || '') + '併殺';
   switch (type) {
     case 'single': return p ? p + '安' : '安打';
+    case 'bunthit': return p ? p + 'バ安' : 'バント安';
     case 'double': return p ? p + '2' : '二塁打';
     case 'triple': return p ? p + '3' : '三塁打';
     case 'homerun': return p ? p + '本' : '本塁打';
@@ -57,6 +58,7 @@ function longLabel(type, f, dp) {
   const p = f ? POS_LONG[f] : '';
   const t = {
     single: p ? `${p}ヒット` : 'ヒット',
+    bunthit: p ? `バントヒット（${p}）` : 'バントヒット',
     double: p ? `${p}へ二塁打` : '二塁打',
     triple: p ? `${p}へ三塁打` : '三塁打',
     homerun: p ? `${p}へホームラン` : 'ホームラン',
@@ -162,7 +164,7 @@ class GameEngine {
   // ---- 履歴（1つ戻す用） ----
   pushHistory() {
     this.history.push(JSON.stringify({
-      s: this.s, n: this.plays.length,
+      s: this.s, n: this.plays.length, innings: this.game.innings,
       lineups: { away: this.lineup('away'), home: this.lineup('home') }
     }));
     if (this.history.length > HISTORY_LIMIT) this.history.shift();
@@ -175,6 +177,7 @@ class GameEngine {
     this.s = h.s;
     const undonePlay = h.n < removed ? this.plays[h.n] : null;
     this.plays.length = h.n;
+    if (h.innings) this.game.innings = h.innings;
     this.game.awayTeam.players = h.lineups.away;
     this.game.homeTeam.players = h.lineups.home;
     this.save();
@@ -234,7 +237,7 @@ class GameEngine {
       switch (type) {
         case 'homerun': case 'triple': d[i] = 3; break;
         case 'double': d[i] = i === 0 ? 2 : 3; break;
-        case 'single': case 'error': case 'fc': case 'sacrifice': case 'steal': case 'wildpitch':
+        case 'single': case 'bunthit': case 'error': case 'fc': case 'sacrifice': case 'steal': case 'wildpitch':
           d[i] = i + 1; break;
         case 'walk': case 'hbp': d[i] = forced[i] ? i + 1 : i; break;
         case 'sacfly': d[i] = i === 2 ? 3 : i; break;
@@ -431,6 +434,22 @@ class GameEngine {
     this.save();
   }
 
+  halfHasPlays(inning, isTop) {
+    return this.plays.some(p => p.inning === inning && p.isTop === isTop);
+  }
+
+  // 時間切れなどで「今の回で最後」にする。後は通常の最終回と同じく自動で試合終了になる
+  setLastInning() {
+    this.pushHistory();
+    const s = this.s;
+    this.game.innings = s.inning;
+    if (!s.isTop && this.total('home') > this.total('away')) {
+      s.gameOver = true;
+      s.endReason = '試合終了';
+    }
+    this.save();
+  }
+
   updateLineup(side, players) {
     this.pushHistory();
     this.game[side + 'Team'].players = players;
@@ -490,18 +509,44 @@ class GameEngine {
 }
 
 // ===== 表示用の共通計算 =====
-const inningCount = (e) => Math.max(e.game.innings, e.s.inning, e.s.scores.away.length);
+// 試合が終わったとき、実際に行われた最後の回（5回で時間切れなら5）
+function lastPlayedInning(e) {
+  const s = e.s;
+  if (s.isTop && !e.halfHasPlays(s.inning, true)) return Math.max(1, s.inning - 1);
+  return s.inning;
+}
 
-// その回の得点。まだの回は空欄、最終回裏が不要なら X
+// 試合中は予定の回数まで、終わったら実際に行われた回まで表示する
+const inningCount = (e) => e.s.gameOver
+  ? lastPlayedInning(e)
+  : Math.max(e.game.innings, e.s.inning, e.s.scores.away.length);
+
+// その回（表 or 裏）が行われたか
+function halfPlayed(e, i, top) {
+  const s = e.s;
+  if (i < s.inning) return true;
+  if (i > s.inning) return false;
+  if (top && !s.isTop) return true;
+  if (top !== s.isTop) return false;
+  // 今の攻撃中の回：試合中なら表示、終了していたら1プレー以上あったときだけ
+  return !s.gameOver || e.halfHasPlays(i, top);
+}
+
+// その回の得点。まだの回は空欄、最終回裏が不要（後攻がリード）なら X
 function inningValue(e, side, i) {
   const s = e.s;
-  if (s.gameOver && side === 'home' && i === s.inning && s.isTop && i >= e.game.innings) return 'X';
-  const played = i < s.inning || (i === s.inning && (side === 'away' || !s.isTop));
-  return played ? (s.scores[side][i - 1] || 0) : '';
+  const top = side === 'away';
+  if (s.gameOver) {
+    if (i > lastPlayedInning(e)) return '';
+    if (!top && !halfPlayed(e, i, false) && halfPlayed(e, i, true) && e.total('home') > e.total('away')) return 'X';
+  }
+  return halfPlayed(e, i, top) ? (s.scores[side][i - 1] || 0) : '';
 }
 
 function statusLabel(e) {
-  return e.s.gameOver ? '試合終了' : `途中経過（${e.s.inning}回${e.s.isTop ? '表' : '裏'}）`;
+  if (!e.s.gameOver) return `途中経過（${e.s.inning}回${e.s.isTop ? '表' : '裏'}）`;
+  const r = e.s.endReason;
+  return r && r !== '試合終了' ? `試合終了（${r}）` : '試合終了';
 }
 
 // その打順に入った選手（代打などで交代した人も含む）
@@ -703,6 +748,7 @@ function resultMark(p, batterSafe) {
   const n = f ? String(f) : '';
   switch (p.type) {
     case 'single': case 'double': case 'triple': case 'homerun': return { text: n, color: '#1565c0' };
+    case 'bunthit': return { text: n, color: '#1565c0', tag: 'バ' };
     case 'strikeout': return { text: 'K' };
     case 'groundout':
       if (!f) return { text: 'ゴ' };
@@ -887,7 +933,7 @@ function buildScorebookCanvas(e, side) {
     '投球（各マス左の列）：●ボール　×ストライク　△ファウル',
     'マス：太線＝進んだ塁（青はヒット）　中央の◆＝得点　Ⅰ〜Ⅲ＝何個目のアウトか　ℓ＝残塁　//＝この打者でチェンジ',
     '右下の数字＝打球を処理した守備位置（1投 2捕 3一 4二 5三 6遊 7左 8中 9右）　6-3⌣＝ゴロ　8⌒＝フライ　1‾＝ライナー',
-    '(4)＝4番打者のときに進塁　S＝盗塁　CS＝盗塁死　WP＝暴投など　PO＝けん制死　K＝三振　B＝四球　DB＝死球　E＝失策　FC＝野選　犠＝犠打・犠飛'
+    '(4)＝4番打者のときに進塁　S＝盗塁　CS＝盗塁死　WP＝暴投など　PO＝けん制死　K＝三振　B＝四球　DB＝死球　E＝失策　FC＝野選　犠＝犠打・犠飛　バ＝バントヒット'
   ];
   m.font = imgFont(10.5);
   const legendW = Math.max(...legend.map(t => m.measureText(t).width));
@@ -1099,11 +1145,73 @@ function isValidGame(g) {
   }
 }
 
-function parseImport(text) {
+// ---- LINEの文字で送れる「データの文字列」（圧縮して英数字にする） ----
+// 例：BSB1.xxxxx（1=圧縮あり、0=圧縮なし）。URLの # の後ろに入れても壊れない文字だけを使う
+const CODE_RE = /BSB([01])[.:]([A-Za-z0-9_-]{8,})/;
+const CODE_LIMIT = 7500; // LINEの1メッセージ（約1万文字）に余裕をもって入る長さ
+
+function toB64url(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function fromB64url(str) {
+  const s = atob(str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4));
+  return Uint8Array.from(s, c => c.charCodeAt(0));
+}
+async function pipeBytes(bytes, stream) {
+  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+}
+function canCompress() {
+  try { new CompressionStream('deflate-raw'); return true; } catch { return false; }
+}
+
+async function encodeData(obj) {
+  const bytes = new TextEncoder().encode(JSON.stringify(obj));
+  if (canCompress()) return 'BSB1.' + toB64url(await pipeBytes(bytes, new CompressionStream('deflate-raw')));
+  return 'BSB0.' + toB64url(bytes);
+}
+
+async function decodeData(text) {
+  const m = String(text).match(CODE_RE);
+  if (!m) return null;
+  try {
+    let bytes = fromB64url(m[2]);
+    if (m[1] === '1') {
+      if (typeof DecompressionStream !== 'function') throw new Error('old');
+      bytes = await pipeBytes(bytes, new DecompressionStream('deflate-raw'));
+    }
+    return new TextDecoder().decode(bytes);
+  } catch (err) {
+    if (err.message === 'old') throw new Error('このブラウザでは読み込めません。iPhoneはiOS、AndroidはChromeを最新にしてください。');
+    throw new Error('データが途中で切れているようです。メッセージ全体をコピーし直してください。');
+  }
+}
+
+// 「1つ戻す」の履歴を減らして、LINEの1メッセージに入る長さにする
+async function makeTransferCode(games) {
+  let code = '';
+  for (const keep of [30, 15, 5, 0]) {
+    const slim = games.map(g => ({
+      ...g,
+      engine: g.engine ? { ...g.engine, history: keep ? (g.engine.history || []).slice(-keep) : [] } : g.engine
+    }));
+    code = await encodeData({ app: EXPORT_APP, version: 1, exportedAt: new Date().toISOString(), games: slim });
+    if (code.length <= CODE_LIMIT) return { code, ok: true };
+  }
+  return { code, ok: false };
+}
+
+const appUrl = () => location.origin + location.pathname;
+
+async function parseImport(text) {
+  text = String(text || '');
+  const decoded = await decodeData(text);
+  if (decoded !== null) text = decoded;
   let data;
-  try { data = JSON.parse(String(text).trim()); } catch { data = null; }
+  try { data = JSON.parse(text.trim()); } catch { data = null; }
   if (!data || data.app !== EXPORT_APP || !Array.isArray(data.games)) {
-    throw new Error('このアプリのデータではないようです。「スコアブック_データ_〜」のファイルを選んでください。');
+    throw new Error('このアプリのデータが見つかりませんでした。LINEで届いた「⚾ スコアブックの試合データ」のメッセージを、全部コピーしてください。');
   }
   const games = data.games.filter(isValidGame);
   if (!games.length) throw new Error('読み込める試合がありませんでした。ファイルが壊れている可能性があります。');
@@ -1116,6 +1224,7 @@ const gameLabel = (g) => `${g.date || ''}_${g.awayTeam.name}対${g.homeTeam.name
 class App {
   constructor() {
     this.storage = new Storage();
+    this.teams = new TeamStore();
     this.engine = null;
     this.pending = null;
     this.dest = null;
@@ -1124,6 +1233,7 @@ class App {
     this.toastTimer = null;
     this.bind();
     this.renderHome();
+    this.importFromLink();
     // ブラウザが空き容量のために記録を勝手に消さないよう依頼する（対応ブラウザのみ）
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   }
@@ -1171,13 +1281,10 @@ class App {
       $('book-view').innerHTML = '<p class="book-legend">横にスクロールできます。指で広げると拡大できます。</p>' + scorebookImagesHTML(this.engine);
       this.openModal('modal-book');
     });
-    $('btn-end-game').addEventListener('click', () => {
-      this.closeModal('modal-menu');
-      if (confirm('ここで試合を終了しますか？（コールド・時間切れなど）\n終了後も「1つ戻す」で再開できます。')) {
-        this.engine.endGame('試合終了');
-        this.renderGame();
-      }
-    });
+    $('btn-end-game').addEventListener('click', () => { this.closeModal('modal-menu'); this.openEnd(); });
+    $('btn-early-end').addEventListener('click', () => this.openEnd());
+    $('btn-last-inning').addEventListener('click', () => this.lastInning());
+    document.querySelectorAll('[data-end]').forEach(b => b.addEventListener('click', () => this.endNow(b.dataset.end)));
     $('btn-show-result').addEventListener('click', () => this.showSummary(this.engine.game.id));
     $('btn-gameover-share').addEventListener('click', () => this.openShare(this.engine));
     $('btn-open-share').addEventListener('click', () => { this.closeModal('modal-menu'); this.openShare(this.engine); });
@@ -1189,6 +1296,10 @@ class App {
     $('btn-backup-all').addEventListener('click', () => this.exportAll());
     $('btn-export-share').addEventListener('click', () => this.shareExport());
     $('btn-export-save').addEventListener('click', () => this.saveExport());
+    $('btn-export-copy').addEventListener('click', () => this.copyExport());
+    $('btn-export-sharetext').addEventListener('click', () => this.shareExportText());
+    $('btn-import-clipboard').addEventListener('click', () => this.importFromClipboard());
+    window.addEventListener('hashchange', () => this.importFromLink());
     $('btn-open-import').addEventListener('click', () => this.openImport());
     $('input-import-file').addEventListener('change', (ev) => { const f = ev.target.files[0]; if (f) this.importFromFile(f); });
     $('btn-import-text').addEventListener('click', () => this.importText($('import-text').value));
@@ -1197,8 +1308,16 @@ class App {
     $('btn-sub-save').addEventListener('click', () => this.saveSub());
 
     document.querySelectorAll('.btn-ocr').forEach(b => b.addEventListener('click', () => this.openOCR(b.dataset.team)));
-    $('input-ocr-file').addEventListener('change', (ev) => { const f = ev.target.files[0]; if (f) this.runOCR(f); });
+    for (const id of ['input-ocr-file', 'input-ocr-file2']) {
+      $(id).addEventListener('change', (ev) => { const f = ev.target.files[0]; ev.target.value = ''; if (f) this.loadOcrPhoto(f); });
+    }
+    $('btn-ocr-rotate').addEventListener('click', () => this.rotateOcr());
+    $('btn-ocr-whole').addEventListener('click', () => { this.ocr.rect = null; this.drawCrop(); });
+    $('btn-ocr-start').addEventListener('click', () => this.runOCR());
+    $('btn-ocr-recrop').addEventListener('click', () => { this.ocrStep('crop'); requestAnimationFrame(() => this.drawCrop()); });
     $('btn-ocr-apply').addEventListener('click', () => this.applyOCR());
+    this.bindCrop();
+    document.querySelectorAll('.team-pick').forEach(sel => sel.addEventListener('change', () => this.pickTeam(sel)));
   }
 
   goHome() { this.renderHome(); this.show('home'); }
@@ -1243,6 +1362,7 @@ class App {
     $('input-pitch-limit').value = '70';
     this.fillPlayerTable($('table-away'), []);
     this.fillPlayerTable($('table-home'), []);
+    this.renderTeamPicks();
   }
 
   fillPlayerTable(table, players, rows = 9) {
@@ -1292,6 +1412,9 @@ class App {
       status: 'playing',
       createdAt: Date.now()
     };
+    // 次の試合で呼び出せるよう、両チームのメンバーを保存しておく
+    if ($('input-away-team').value.trim()) this.teams.save(game.awayTeam.name, away);
+    if ($('input-home-team').value.trim()) this.teams.save(game.homeTeam.name, home);
     this.engine = new GameEngine(game, (g) => this.storage.save(g));
     this.engine.save();
     this.show('game');
@@ -1335,9 +1458,10 @@ class App {
       error: ['エラーしたのは？', 'エラーした選手の守備位置をタップ'],
       fc: ['打球を捕ったのは？', '打球を捕った選手の守備位置をタップ'],
       sacrifice: ['バントを捕ったのは？', 'バントを処理した選手の守備位置をタップ'],
+      bunthit: ['バントが転がったのは？', 'バントを処理した選手の守備位置をタップ（わからなければ「とばす」）'],
       sacfly: ['フライを捕ったのは？', 'フライを捕った選手の守備位置をタップ']
     };
-    const key = HIT_TYPES.includes(type) ? 'hit' : (texts[type] ? type : 'out');
+    const key = texts[type] ? type : (HIT_TYPES.includes(type) ? 'hit' : 'out');
     $('fielder-title').textContent = texts[key][0];
     $('fielder-desc').textContent = texts[key][1];
     this.openModal('modal-fielder');
@@ -1443,7 +1567,8 @@ class App {
   renderGame() {
     const e = this.engine;
     const s = e.s;
-    $('game-inning-label').textContent = s.gameOver ? '試合終了' : `${s.inning}回${s.isTop ? '表' : '裏'}`;
+    $('game-inning-label').textContent = s.gameOver ? '試合終了'
+      : `${s.inning}回${s.isTop ? '表' : '裏'}${s.inning === e.game.innings ? '（最終回）' : ''}`;
     $('scoreboard').innerHTML = scoreboardHTML(e);
 
     for (let i = 0; i < 3; i++) {
@@ -1479,6 +1604,7 @@ class App {
     document.querySelector('.current-batter').classList.toggle('hidden', s.gameOver);
     $('gameover-panel').classList.toggle('hidden', !s.gameOver);
     if (s.gameOver) {
+      $('gameover-title').textContent = statusLabel(e);
       $('gameover-score').textContent = `${e.team('away').name} ${e.total('away')} - ${e.total('home')} ${e.team('home').name}`;
     }
     this.renderLog();
@@ -1497,6 +1623,41 @@ class App {
         <span class="log-text">${who}${esc(p.label)}${p.detail ? `<br><small>${esc(p.detail)}</small>` : ''}${runs}</span>
       </div>`;
     }).join('');
+  }
+
+  // ===== 時間切れ・コールドなどで早く終える =====
+  openEnd() {
+    const e = this.engine;
+    if (!e || e.s.gameOver) return;
+    const s = e.s;
+    const half = `${s.inning}回${s.isTop ? '表' : '裏'}`;
+    const atStart = s.outs === 0 && !s.count.seq?.length && !e.halfHasPlays(s.inning, s.isTop);
+    $('end-planned').textContent = e.game.innings;
+    $('end-now-when').textContent = atStart ? `${half}は行わない` : `${half}の途中で終了`;
+    const already = e.game.innings === s.inning;
+    $('end-last-box').classList.toggle('hidden', already);
+    $('end-last-title').textContent = `${s.inning}回で最後にする`;
+    $('end-last-desc').textContent = s.isTop
+      ? `${s.inning}回の裏が終わったら自動で試合終了。後攻がリードしていれば${s.inning}回表の終わりで終了（裏は X）`
+      : `${s.inning}回裏が終わったら自動で試合終了。後攻が勝ち越したらその時点でサヨナラ`;
+    this.openModal('modal-end');
+  }
+
+  lastInning() {
+    const e = this.engine;
+    e.setLastInning();
+    this.closeModal('modal-end');
+    this.renderGame();
+    if (e.s.gameOver) this.toast(`ゲームセット<small>${e.total('away')} - ${e.total('home')}</small>`, 2200);
+    else this.toast(`${e.s.inning}回で終了します<small>この回が終わると自動で試合終了</small>`, 2200);
+  }
+
+  endNow(reason) {
+    const e = this.engine;
+    e.endGame(reason);
+    this.closeModal('modal-end');
+    this.renderGame();
+    this.toast(`ゲームセット<small>${e.total('away')} - ${e.total('home')}（${esc(reason === '試合終了' ? '終了' : reason)}）</small>`, 2200);
   }
 
   // ===== 選手交代 =====
@@ -1628,8 +1789,9 @@ class App {
     const g = this.storage.get(id);
     this.openExport([g], gameLabel(g), {
       title: '試合データを別のスマホに渡す',
-      desc: 'このファイルを送ると、受け取った人のスマホで続きを記録したり、結果を見たりできます。',
-      warn: g.status !== 'finished'
+      desc: '送った試合を、受け取った人のスマホで続きから記録したり、結果を見たりできます。',
+      warn: g.status !== 'finished',
+      heading: `${g.awayTeam.name} vs ${g.homeTeam.name}（${g.date || ''}）`
     });
   }
 
@@ -1638,27 +1800,68 @@ class App {
     if (!games.length) { this.toast('保存された試合がありません'); return; }
     this.openExport(games, `全${games.length}試合_${new Date().toLocaleDateString('sv-SE')}`, {
       title: '全試合をバックアップ',
-      desc: `${games.length}試合をまとめて1つのファイルにします。LINEのKeepや自分あてのメールに送っておけば、スマホを替えたときも読み込めます。`,
-      warn: false
+      desc: `${games.length}試合をまとめて送ります。LINEのKeepメモや自分あてのメールに送っておけば、スマホを替えたときも読み込めます。`,
+      warn: false,
+      heading: `全${games.length}試合のバックアップ（${new Date().toLocaleDateString('ja-JP')}）`
     });
   }
 
-  openExport(games, label, opt) {
+  async openExport(games, label, opt) {
+    const token = (this.exportToken = (this.exportToken || 0) + 1);
     this.exportFile = makeExportFile(games, label);
+    this.exportMessage = '';
     $('export-title').textContent = opt.title;
     $('export-desc').textContent = opt.desc;
     $('export-file-name').textContent = `${this.exportFile.name}（${Math.max(1, Math.round(this.exportFile.size / 1024))}KB）`;
     $('export-warn').classList.toggle('hidden', !opt.warn);
     const canShare = !!(navigator.canShare && navigator.canShare({ files: [this.exportFile] }));
     $('btn-export-share').classList.toggle('hidden', !canShare);
+    $('export-code-loading').classList.remove('hidden');
+    $('export-code-ready').classList.add('hidden');
+    $('export-too-long').classList.add('hidden');
     this.openModal('modal-export');
+
+    let result;
+    try { result = await makeTransferCode(games); } catch { result = { ok: false }; }
+    if (token !== this.exportToken) return;
+    $('export-code-loading').classList.add('hidden');
+    if (!result.ok) { $('export-too-long').classList.remove('hidden'); return; }
+    this.exportMessage = [
+      '⚾ スコアブックの試合データ',
+      opt.heading,
+      '',
+      '【受け取った人へ】このメッセージを長押し→「コピー」して、スコアブックアプリの「📥 データを読み込む」→「📋 コピーしたデータを読み込む」を押してください。',
+      '（下のリンクをタップしても読み込めます）',
+      `${appUrl()}?openExternalBrowser=1#d=${result.code}`
+    ].join('\n');
+    $('link-export-line').href = `https://line.me/R/share?text=${encodeURIComponent(this.exportMessage)}`;
+    $('btn-export-sharetext').classList.toggle('hidden', !navigator.share);
+    $('export-code-info').textContent = `メッセージの長さ：約${this.exportMessage.length.toLocaleString()}文字（LINEで送れる長さです）`;
+    $('export-code-ready').classList.remove('hidden');
+  }
+
+  async copyExport() {
+    try {
+      await navigator.clipboard.writeText(this.exportMessage);
+      this.toast('コピーしました<small>LINEのトークに貼り付けて送ってください</small>', 2200);
+    } catch {
+      prompt('下の文字を全部コピーしてください', this.exportMessage);
+    }
+  }
+
+  async shareExportText() {
+    try {
+      await navigator.share({ text: this.exportMessage });
+    } catch (err) {
+      if (err.name !== 'AbortError') this.toast('送れませんでした<small>「コピー」してLINEに貼り付けてください</small>', 2600);
+    }
   }
 
   async shareExport() {
     try {
       await navigator.share({ files: [this.exportFile], title: this.exportFile.name });
     } catch (err) {
-      if (err.name !== 'AbortError') this.toast('送れませんでした<small>「ファイルとして保存」してから送ってください</small>', 2600);
+      if (err.name !== 'AbortError') this.toast('送れませんでした<small>「ファイルを保存」してから送ってください</small>', 2600);
     }
   }
 
@@ -1681,9 +1884,32 @@ class App {
     this.openModal('modal-import');
   }
 
+  async importFromClipboard() {
+    let text = '';
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      this.showImportError('コピーした文字を読み取れませんでした。下の欄を長押しして「ペースト」し、「貼り付けたデータを読み込む」を押してください。');
+      $('import-text').focus();
+      return;
+    }
+    if (!text.trim()) { this.showImportError('コピーされた文字がありません。LINEのメッセージを長押しして「コピー」してください。'); return; }
+    this.importText(text);
+  }
+
   async importFromFile(file) {
     if (file.size > 5 * 1024 * 1024) { this.showImportError('ファイルが大きすぎます。'); return; }
     this.importText(await file.text());
+  }
+
+  // リンク（…#d=BSB1.…）から開かれたとき
+  importFromLink() {
+    const m = location.hash.match(CODE_RE);
+    if (!m) return;
+    const code = m[0];
+    history.replaceState(null, '', location.pathname);
+    this.openImport();
+    this.importText(code);
   }
 
   showImportError(msg) {
@@ -1691,9 +1917,10 @@ class App {
     $('import-error').classList.remove('hidden');
   }
 
-  importText(text) {
+  async importText(text) {
+    $('import-error').classList.add('hidden');
     let games;
-    try { games = parseImport(text); } catch (err) { this.showImportError(err.message); return; }
+    try { games = await parseImport(text); } catch (err) { this.showImportError(err.message); return; }
 
     const existing = new Map(this.storage.getAll().map(g => [g.id, g]));
     const dup = games.filter(g => existing.has(g.id));
@@ -1722,14 +1949,154 @@ class App {
     }
   }
 
+  // ===== 保存したチーム（毎回同じ自チームを入力しなくてよいように） =====
+  renderTeamPicks() {
+    const teams = this.teams.all();
+    document.querySelectorAll('.team-pick').forEach(sel => {
+      sel.innerHTML = `<option value="">📋 保存したチームから選ぶ${teams.length ? `（${teams.length}）` : '（試合を始めると保存されます）'}</option>` +
+        teams.map((t, i) => `<option value="${i}">${esc(t.name)}（${t.players.filter(p => p.name).length}人）</option>`).join('');
+      sel.disabled = !teams.length;
+    });
+  }
+
+  pickTeam(sel) {
+    const t = this.teams.all()[+sel.value];
+    sel.value = '';
+    if (!t) return;
+    const side = sel.dataset.team;
+    $(side === 'away' ? 'input-away-team' : 'input-home-team').value = t.name;
+    this.fillPlayerTable($(side === 'away' ? 'table-away' : 'table-home'), t.players);
+    this.toast(`「${esc(t.name)}」を入れました<small>今日のオーダーに合わせて直してください</small>`, 2200);
+  }
+
   // ===== オーダー表の読み取り（Tesseract.js：無料・端末内で処理） =====
+  ocrStep(name) {
+    ['upload', 'crop', 'processing', 'result'].forEach(s => $(`ocr-step-${s}`).classList.toggle('hidden', s !== name));
+  }
+
   openOCR(side) {
     this.ocrSide = side;
-    $('ocr-step-upload').classList.remove('hidden');
-    $('ocr-step-processing').classList.add('hidden');
-    $('ocr-step-result').classList.add('hidden');
+    this.ocrStep('upload');
     $('input-ocr-file').value = '';
     this.openModal('modal-ocr');
+  }
+
+  async loadOcrPhoto(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+      this.ocr = { img, rot: 0, rect: null };
+      this.buildOcrSource();
+      this.ocrStep('crop');
+      requestAnimationFrame(() => this.drawCrop());
+    } catch {
+      this.toast('写真を開けませんでした', 2000);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  // 回転を反映した元画像（長い辺は最大3000px）
+  buildOcrSource() {
+    const { img, rot } = this.ocr;
+    const k = Math.min(1, 3000 / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.round(img.naturalWidth * k);
+    const h = Math.round(img.naturalHeight * k);
+    const c = document.createElement('canvas');
+    const swap = rot % 2 === 1;
+    c.width = swap ? h : w;
+    c.height = swap ? w : h;
+    const ctx = c.getContext('2d');
+    ctx.translate(c.width / 2, c.height / 2);
+    ctx.rotate(rot * Math.PI / 2);
+    ctx.drawImage(img, -w / 2, -h / 2, w, h);
+    this.ocr.src = c;
+    this.ocr.rect = null;
+    this.ocr.preview = null;
+  }
+
+  rotateOcr() {
+    this.ocr.rot = (this.ocr.rot + 1) % 4;
+    this.buildOcrSource();
+    this.drawCrop();
+  }
+
+  drawCrop() {
+    const o = this.ocr;
+    if (!o) return;
+    const { src, rect } = o;
+    const cv = $('ocr-crop-canvas');
+    const maxW = cv.parentElement.clientWidth || 320;
+    const maxH = Math.round(window.innerHeight * 0.55);
+    const k = Math.min(maxW / src.width, maxH / src.height);
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.round(src.width * k);
+    const h = Math.round(src.height * k);
+    if (!o.preview || o.view !== k) {
+      cv.style.width = w + 'px';
+      cv.style.height = h + 'px';
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
+      o.preview = document.createElement('canvas');
+      o.preview.width = cv.width;
+      o.preview.height = cv.height;
+      const pctx = o.preview.getContext('2d');
+      pctx.imageSmoothingQuality = 'high';
+      pctx.drawImage(src, 0, 0, cv.width, cv.height);
+      o.view = k;
+    }
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(o.preview, 0, 0);
+    if (rect) {
+      ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0);
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillRect(0, 0, src.width, rect.y);
+      ctx.fillRect(0, rect.y + rect.h, src.width, src.height - rect.y - rect.h);
+      ctx.fillRect(0, rect.y, rect.x, rect.h);
+      ctx.fillRect(rect.x + rect.w, rect.y, src.width - rect.x - rect.w, rect.h);
+      ctx.strokeStyle = '#ffd600';
+      ctx.lineWidth = 3 / k;
+      ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+    }
+    $('btn-ocr-start').textContent = rect ? 'この範囲を読み取る' : '写真全体を読み取る';
+  }
+
+  cropPoint(ev) {
+    const r = $('ocr-crop-canvas').getBoundingClientRect();
+    const { src, view } = this.ocr;
+    return {
+      x: Math.max(0, Math.min(src.width, (ev.clientX - r.left) / view)),
+      y: Math.max(0, Math.min(src.height, (ev.clientY - r.top) / view))
+    };
+  }
+
+  bindCrop() {
+    const cv = $('ocr-crop-canvas');
+    cv.addEventListener('pointerdown', (ev) => {
+      if (!this.ocr) return;
+      ev.preventDefault();
+      cv.setPointerCapture(ev.pointerId);
+      this.ocr.drag = this.cropPoint(ev);
+    });
+    cv.addEventListener('pointermove', (ev) => {
+      const o = this.ocr;
+      if (!o || !o.drag) return;
+      const p = this.cropPoint(ev);
+      o.rect = { x: Math.min(p.x, o.drag.x), y: Math.min(p.y, o.drag.y), w: Math.abs(p.x - o.drag.x), h: Math.abs(p.y - o.drag.y) };
+      if (!o.raf) o.raf = requestAnimationFrame(() => { o.raf = 0; this.drawCrop(); });
+    });
+    const end = () => {
+      const o = this.ocr;
+      if (!o || !o.drag) return;
+      o.drag = null;
+      // 小さすぎる囲み（タップしただけ）は取り消し
+      if (o.rect && (o.rect.w < o.src.width * 0.05 || o.rect.h < o.src.height * 0.03)) o.rect = null;
+      this.drawCrop();
+    };
+    cv.addEventListener('pointerup', end);
+    cv.addEventListener('pointercancel', end);
   }
 
   loadTesseract() {
@@ -1743,73 +2110,66 @@ class App {
     });
   }
 
-  // 白黒化・コントラスト強調で読み取り精度を上げる
-  async preprocess(file) {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
-    const scale = Math.min(2, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(img.naturalWidth * scale);
-    canvas.height = Math.round(img.naturalHeight * scale);
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const px = data.data;
-    let lo = 255, hi = 0;
-    for (let i = 0; i < px.length; i += 4) {
-      const y = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
-      px[i] = y;
-      if (y < lo) lo = y;
-      if (y > hi) hi = y;
-    }
-    const range = Math.max(1, hi - lo);
-    for (let i = 0; i < px.length; i += 4) {
-      const v = Math.max(0, Math.min(255, ((px[i] - lo) / range) * 255));
-      px[i] = px[i + 1] = px[i + 2] = v;
-    }
-    ctx.putImageData(data, 0, 0);
-    return { canvas, url };
-  }
-
-  async runOCR(file) {
-    $('ocr-step-upload').classList.add('hidden');
-    $('ocr-step-processing').classList.remove('hidden');
+  async runOCR() {
+    const o = this.ocr;
+    this.ocrStep('processing');
     $('ocr-progress').style.width = '0%';
     const status = $('ocr-status');
     let worker;
+    let pass = 1;
     try {
       status.textContent = '読み取り機能を準備中...';
       await this.loadTesseract();
-      const { canvas, url } = await this.preprocess(file);
       worker = await Tesseract.createWorker('jpn', 1, {
         logger: (m) => {
           if (m.status === 'recognizing text') {
             const pct = Math.round(m.progress * 100);
             $('ocr-progress').style.width = pct + '%';
-            status.textContent = `文字を読み取り中... ${pct}%`;
+            status.textContent = `文字を読み取り中${pass > 1 ? `（別の方法で再挑戦 ${pass}/3）` : ''}... ${pct}%`;
           } else if (m.status && m.status.includes('loading')) {
             status.textContent = '読み取り用データを準備中...';
           }
         }
       });
-      await worker.setParameters({ preserve_interword_spaces: '1' });
-      const { data } = await worker.recognize(canvas);
-      const parsed = parseOrderText(data.text);
-      $('ocr-image').src = url;
-      $('ocr-team-name').value = parsed.teamName || $(this.ocrSide === 'away' ? 'input-away-team' : 'input-home-team').value;
-      this.fillPlayerTable($('ocr-table'), parsed.players);
-      $('ocr-raw-text').textContent = data.text;
-      $('ocr-step-processing').classList.add('hidden');
-      $('ocr-step-result').classList.remove('hidden');
-      const found = parsed.players.filter(p => p.name).length;
-      this.toast(found ? `${found}人分を読み取りました<small>間違いがないか確認してください</small>` : 'うまく読み取れませんでした<small>手で入力してください</small>', 2200);
+      // うまく読めなければ、画像の作り方と読み方を変えて最大3回試し、いちばん良い結果を使う
+      const attempts = [['bin', '6'], ['bin', '4'], ['gray', '6']];
+      let best = null;
+      for (const [mode, psm] of attempts) {
+        const canvas = prepareOcrImage(o.src, o.rect, mode);
+        await worker.setParameters({ preserve_interword_spaces: '1', tessedit_pageseg_mode: psm });
+        const { data } = await worker.recognize(canvas);
+        const parsed = parseOrderText(data.text);
+        const score = parsed.players.filter(p => p.name).length * 10 + parsed.players.filter(p => p.number || p.position).length;
+        if (!best || score > best.score) best = { parsed, text: data.text, score };
+        if (parsed.players.filter(p => p.name).length >= 8) break;
+        pass++;
+      }
+      this.showOcrResult(best.parsed, best.text);
     } catch (err) {
       console.error(err);
       status.textContent = err.message || '読み取りに失敗しました。手で入力してください。';
     } finally {
       if (worker) worker.terminate();
     }
+  }
+
+  showOcrResult(parsed, text) {
+    const o = this.ocr;
+    const r = o.rect || { x: 0, y: 0, w: o.src.width, h: o.src.height };
+    const c = document.createElement('canvas');
+    const k = Math.min(1, 1400 / r.w);
+    c.width = Math.round(r.w * k);
+    c.height = Math.round(r.h * k);
+    c.getContext('2d').drawImage(o.src, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
+    $('ocr-image').src = c.toDataURL('image/jpeg', 0.85);
+    $('ocr-team-name').value = parsed.teamName || $(this.ocrSide === 'away' ? 'input-away-team' : 'input-home-team').value;
+    this.fillPlayerTable($('ocr-table'), parsed.players);
+    $('ocr-raw-text').textContent = text;
+    this.ocrStep('result');
+    const found = parsed.players.filter(p => p.name).length;
+    this.toast(found >= 5 ? `${found}人分を読み取りました<small>写真と見比べて確認してください</small>`
+      : found ? `${found}人分だけ読み取れました<small>範囲を選び直すか、手で直してください</small>`
+        : 'うまく読み取れませんでした<small>範囲を選び直すか、手で入力してください</small>', 2600);
   }
 
   applyOCR() {
@@ -1822,28 +2182,146 @@ class App {
   }
 }
 
+// ===== 保存したチーム =====
+class TeamStore {
+  constructor() { this.KEY = 'baseball_scorebook_teams_v1'; }
+  all() {
+    try { return JSON.parse(localStorage.getItem(this.KEY) || '[]'); } catch { return []; }
+  }
+  save(name, players) {
+    if (!name || !players.some(p => p.name)) return;
+    const list = this.all().filter(t => t.name !== name);
+    list.unshift({ name, players: players.map(p => ({ position: p.position, name: p.name, number: p.number })), savedAt: Date.now() });
+    try { localStorage.setItem(this.KEY, JSON.stringify(list.slice(0, 30))); } catch { /* 容量不足なら保存しない */ }
+  }
+}
+
+// ===== 読み取り用の画像づくり =====
+// 選んだ範囲を切り取り → 文字が大きくなるよう拡大 → 白黒にする（場所ごとの明るさに合わせる）→ 表の罫線を消す
+function prepareOcrImage(src, rect, mode) {
+  const r = rect || { x: 0, y: 0, w: src.width, h: src.height };
+  let k = Math.max(0.3, Math.min(4, 1800 / r.w));
+  if (r.w * k * r.h * k > 7e6) k = Math.sqrt(7e6 / (r.w * r.h));
+  const W = Math.max(1, Math.round(r.w * k));
+  const H = Math.max(1, Math.round(r.h * k));
+  const PAD = 24;
+  const out = document.createElement('canvas');
+  out.width = W + PAD * 2;
+  out.height = H + PAD * 2;
+  const octx = out.getContext('2d', { willReadFrequently: true });
+  octx.fillStyle = '#fff';
+  octx.fillRect(0, 0, out.width, out.height);
+  octx.imageSmoothingEnabled = true;
+  octx.imageSmoothingQuality = 'high';
+  octx.drawImage(src, r.x, r.y, r.w, r.h, PAD, PAD, W, H);
+  const id = octx.getImageData(PAD, PAD, W, H);
+  const px = id.data;
+  const N = W * H;
+  const gray = new Float32Array(N);
+  let lo = 255, hi = 0;
+  for (let i = 0, j = 0; j < N; i += 4, j++) {
+    const g = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+    gray[j] = g;
+    if (g < lo) lo = g;
+    if (g > hi) hi = g;
+  }
+
+  if (mode === 'gray') {
+    const range = Math.max(1, hi - lo);
+    for (let j = 0, i = 0; j < N; j++, i += 4) px[i] = px[i + 1] = px[i + 2] = Math.max(0, Math.min(255, ((gray[j] - lo) / range) * 255));
+    octx.putImageData(id, PAD, PAD);
+    return out;
+  }
+
+  // 白黒化（Bradley法：周りの平均より十分に暗い所を文字とみなす。影やムラに強い）
+  const S = Math.max(15, Math.round(Math.min(W, H) / 10));
+  const half = S >> 1;
+  const IW = W + 1;
+  const integ = new Float64Array(IW * (H + 1));
+  for (let y = 0; y < H; y++) {
+    let row = 0;
+    for (let x = 0; x < W; x++) {
+      row += gray[y * W + x];
+      integ[(y + 1) * IW + x + 1] = integ[y * IW + x + 1] + row;
+    }
+  }
+  const ink = new Uint8Array(N);
+  for (let y = 0; y < H; y++) {
+    const y1 = Math.max(0, y - half), y2 = Math.min(H - 1, y + half);
+    for (let x = 0; x < W; x++) {
+      const x1 = Math.max(0, x - half), x2 = Math.min(W - 1, x + half);
+      const count = (x2 - x1 + 1) * (y2 - y1 + 1);
+      const total = integ[(y2 + 1) * IW + x2 + 1] - integ[y1 * IW + x2 + 1] - integ[(y2 + 1) * IW + x1] + integ[y1 * IW + x1];
+      const mean = total / count;
+      const g = gray[y * W + x];
+      if (g < mean * 0.85 && mean - g > 18) ink[y * W + x] = 1;
+    }
+  }
+
+  // 罫線（長い横線・縦線）を消す。少し斜めでも拾えるよう、上下（左右）1pxずつまとめて見る
+  const erase = new Uint8Array(N);
+  const hMin = Math.max(80, Math.round(W / 9));
+  for (let y = 0; y < H; y++) {
+    let start = -1;
+    for (let x = 0; x <= W; x++) {
+      const on = x < W && (ink[y * W + x] || (y > 0 && ink[(y - 1) * W + x]) || (y < H - 1 && ink[(y + 1) * W + x]));
+      if (on && start < 0) start = x;
+      if (!on && start >= 0) {
+        if (x - start >= hMin) for (let i = start; i < x; i++) erase[y * W + i] = 1;
+        start = -1;
+      }
+    }
+  }
+  const vMin = Math.max(80, Math.round(H / 5));
+  for (let x = 0; x < W; x++) {
+    let start = -1;
+    for (let y = 0; y <= H; y++) {
+      const on = y < H && (ink[y * W + x] || (x > 0 && ink[y * W + x - 1]) || (x < W - 1 && ink[y * W + x + 1]));
+      if (on && start < 0) start = y;
+      if (!on && start >= 0) {
+        if (y - start >= vMin) for (let i = start; i < y; i++) erase[i * W + x] = 1;
+        start = -1;
+      }
+    }
+  }
+  for (let j = 0, i = 0; j < N; j++, i += 4) {
+    const v = ink[j] && !erase[j] ? 0 : 255;
+    px[i] = px[i + 1] = px[i + 2] = v;
+    px[i + 3] = 255;
+  }
+  octx.putImageData(id, PAD, PAD);
+  return out;
+}
+
 // ===== オーダー表の文字列 → 選手リスト =====
 // 一般的なメンバー表の並び（打順・守備・氏名・背番号）を想定。崩れていても拾えるものは拾う
 function parseOrderText(text) {
   const KANJI_POS = { '投': 1, '捕': 2, '一': 3, '二': 4, '三': 5, '遊': 6, '左': 7, '中': 8, '右': 9 };
-  const toHalf = (s) => s.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+  const JP = '぀-ヿ㐀-鿿豈-﫿々〆ー';
+  const norm = (s) => s
+    .replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+    .replace(/[①-⑨]/g, c => String(c.charCodeAt(0) - 0x245F))
+    .replace(/(\d)[OoＯ〇]/g, '$10')
+    .replace(/[|｜¦!！\[\]［］「」『』_＿—―─━]/g, ' ');
   const players = Array.from({ length: 9 }, () => ({ position: 0, name: '', number: '' }));
-  let teamName = '';
+  const teamCandidates = [];
   let nextSlot = 0;
 
   for (const raw of text.split('\n')) {
-    const line = toHalf(raw).replace(/[|｜]/g, ' ').trim();
+    const line = norm(raw).trim();
     if (!line) continue;
-    if (/打順|背番号|氏名|選手名|監督|コーチ|主将|代表者|スコアラー|メンバー表/.test(line)) continue;
+    if (/打順|背番号|氏名|選手名|監督|コーチ|主将|代表者|スコアラー|メンバー表|マネージャー|控え|補欠|大会|回戦|球場|試合|責任者|記入/.test(line)) continue;
     if (/\d+\s*月\s*\d+\s*日|\d{4}\s*年/.test(line)) continue;
 
-    const tokens = line.match(/\d+|[぀-ヿ㐀-鿿豈-﫿々ー]+/g) || [];
+    const tokens = line.match(new RegExp(`\\d+|[${JP}]+`, 'g')) || [];
     if (!tokens.length) continue;
 
-    // 数字を含まない行は選手ではない（チーム名の候補）
+    // 数字を含まない行は選手ではない（チーム名の候補）。同じ表が横に並んで写っていても1つにする
     if (!/\d/.test(line)) {
+      const uniq = [...new Set(tokens)];
       const m = line.match(/チーム名?\s*[:：]?\s*(\S+)/);
-      if (!teamName && tokens.join('').length >= 2) teamName = m ? m[1] : tokens.join('');
+      const cand = m ? m[1] : (uniq.length < tokens.length ? uniq[0] : tokens.join(''));
+      if (cand.length >= 2 && !/^(先攻|後攻|ホーム|ビジター)$/.test(cand)) teamCandidates.push(cand);
       continue;
     }
 
@@ -1851,26 +2329,31 @@ function parseOrderText(text) {
     let position = 0;
     let number = '';
     const nameParts = [];
-    tokens.forEach((t, idx) => {
+    for (let idx = 0; idx < tokens.length; idx++) {
+      const t = tokens[idx];
       if (/^\d+$/.test(t)) {
+        if (number) break; // 背番号まで読んだら、その行の残り（横に並んだ別の表など）は使わない
         const v = +t;
         if (idx === 0 && v >= 1 && v <= 9) order = v;
         else if (!nameParts.length && !position && v >= 1 && v <= 9) position = v;
-        else if (nameParts.length && !number) number = t;
-      } else if (t.length === 1 && KANJI_POS[t] && !position) {
-        position = KANJI_POS[t];
+        else if (nameParts.length) number = t;
+      } else if (t.length === 1 && KANJI_POS[t] && !position && !nameParts.length && (tokens[idx + 1] || '').length >= 2) {
+        position = KANJI_POS[t]; // 「8 中 大南康三郎」のように守備を漢字で書いた表
       } else {
         nameParts.push(t);
       }
-    });
-    const name = nameParts.join(' ');
-    if (!name || name.length < 2) continue;
+    }
+    // 1文字ずつ空白が入った読み取り（大 南 康 三 郎）は詰める
+    const avg = nameParts.length ? nameParts.join('').length / nameParts.length : 0;
+    const name = (avg < 1.6 ? nameParts.join('') : nameParts.join(' ')).slice(0, 20);
+    if (!name || name.replace(/\s/g, '').length < 2) continue;
 
-    let slot = order ? order - 1 : nextSlot;
+    const slot = order ? order - 1 : nextSlot;
     if (slot > 8 || players[slot].name) continue;
-    players[slot] = { position, name, number };
+    players[slot] = { position, name, number: number.slice(0, 3) };
     nextSlot = slot + 1;
   }
+  const teamName = teamCandidates.find(t => /少年|クラブ|ジュニア|ファイターズ|ズ$|団|野球|チーム|スポーツ/.test(t)) || teamCandidates[0] || '';
   return { teamName, players };
 }
 
