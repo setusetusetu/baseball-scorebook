@@ -440,6 +440,18 @@ button { font-family: inherit; cursor: pointer; }
 .stats-table td.name { text-align: left; }
 .summary-actions { padding: 0 10px; display: flex; flex-direction: column; gap: 10px; }
 
+/* ===== 送信 ===== */
+.gameover-panel .btn-secondary { margin-top: 10px; }
+.share-previews { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; min-height: 60px; }
+.share-previews a { flex: 0 0 auto; }
+.share-previews img { height: 220px; border: 1px solid var(--border); border-radius: 8px; background: #fff; display: block; }
+.share-sub { font-size: 13px; color: var(--muted); margin: 16px 0 6px; font-weight: 700; }
+.share-text-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; }
+.share-text-row .btn { text-align: center; text-decoration: none; padding: 11px 8px; font-size: 14px; }
+.btn-line { background: #06c755; color: #fff; }
+.btn-mail { background: #e8eef8; color: #1a4f9c; }
+.btn-copy { background: #ececec; color: var(--text); }
+
 /* ===== トースト ===== */
 .toast {
   position: fixed;

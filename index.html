@@ -193,7 +193,8 @@
     <div id="gameover-panel" class="card gameover-panel hidden">
       <p class="gameover-title">試合終了</p>
       <p id="gameover-score"></p>
-      <button class="btn btn-primary btn-large" id="btn-show-result">試合結果を見る</button>
+      <button class="btn btn-primary btn-large" id="btn-gameover-share">📤 LINE・メールで送る</button>
+      <button class="btn btn-secondary" id="btn-show-result">試合結果・成績を見る</button>
     </div>
 
     <section class="card play-log-section">
@@ -288,6 +289,7 @@
       <h3>メニュー</h3>
       <button class="btn btn-menu-item" id="btn-open-sub">🔄 選手交代・守備位置の変更</button>
       <button class="btn btn-menu-item" id="btn-open-book">📖 スコアブックを見る</button>
+      <button class="btn btn-menu-item" id="btn-open-share">📤 途中経過をLINE・メールで送る</button>
       <button class="btn btn-menu-item danger" id="btn-end-game">🏁 試合を終了する（コールド・時間切れ等）</button>
       <button class="btn btn-cancel" data-close="modal-menu">閉じる</button>
     </div>
@@ -317,6 +319,25 @@
       <h3>スコアブック</h3>
       <div id="book-view"></div>
       <button class="btn btn-cancel" data-close="modal-book">閉じる</button>
+    </div>
+  </div>
+
+  <!-- ========== LINE・メールで送る ========== -->
+  <div id="modal-share" class="modal hidden">
+    <div class="modal-content">
+      <h3 id="share-title">LINE・メールで送る</h3>
+      <p class="modal-desc">スコアブックを画像にしました（先攻・後攻の2枚）。紙のスコアブックの写真と同じように送れます。</p>
+      <div id="share-previews" class="share-previews"></div>
+      <button class="btn btn-primary btn-block" id="btn-share-images">📤 画像を送る（LINE・メールなど）</button>
+      <p class="hint hidden" id="share-no-direct">この端末では画像を直接送れません。「画像を保存」してから、LINEやメールで写真として送ってください。</p>
+      <button class="btn btn-secondary" id="btn-save-images">⬇ 画像を保存する</button>
+      <p class="share-sub">文字だけで送る</p>
+      <div class="share-text-row">
+        <a class="btn btn-line" id="link-share-line" target="_blank" rel="noopener">LINEで送る</a>
+        <a class="btn btn-mail" id="link-share-mail">メールで送る</a>
+        <button class="btn btn-copy" id="btn-copy-text">コピー</button>
+      </div>
+      <button class="btn btn-cancel" data-close="modal-share">閉じる</button>
     </div>
   </div>
 

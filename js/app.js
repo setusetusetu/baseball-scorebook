@@ -475,10 +475,34 @@ class GameEngine {
   }
 }
 
+// ===== 表示用の共通計算 =====
+const inningCount = (e) => Math.max(e.game.innings, e.s.inning, e.s.scores.away.length);
+
+// その回の得点。まだの回は空欄、最終回裏が不要なら X
+function inningValue(e, side, i) {
+  const s = e.s;
+  if (s.gameOver && side === 'home' && i === s.inning && s.isTop && i >= e.game.innings) return 'X';
+  const played = i < s.inning || (i === s.inning && (side === 'away' || !s.isTop));
+  return played ? (s.scores[side][i - 1] || 0) : '';
+}
+
+function statusLabel(e) {
+  return e.s.gameOver ? '試合終了' : `途中経過（${e.s.inning}回${e.s.isTop ? '表' : '裏'}）`;
+}
+
+// その打順に入った選手（代打などで交代した人も含む）
+function slotNames(e, side, order) {
+  const names = [];
+  for (const p of e.plays) if (p.side === side && p.kind === 'batter' && p.order === order && !names.includes(p.batter)) names.push(p.batter);
+  const cur = playerLabel(e.lineup(side)[order - 1], order);
+  if (!names.includes(cur)) names.push(cur);
+  return names;
+}
+
 // ===== HTML部品 =====
 function scoreboardHTML(e) {
   const s = e.s;
-  const n = Math.max(e.game.innings, s.inning, s.scores.away.length);
+  const n = inningCount(e);
   let head = '<tr><th></th>';
   for (let i = 1; i <= n; i++) head += `<th class="${!s.gameOver && i === s.inning ? 'now' : ''}">${i}</th>`;
   head += '<th>計</th><th>安</th><th>失</th></tr>';
@@ -487,10 +511,7 @@ function scoreboardHTML(e) {
     const batting = !s.gameOver && e.side === side;
     let h = `<tr><td class="team-cell ${batting ? 'batting' : ''}">${batting ? '▶' : ''}${esc(e.team(side).name)}</td>`;
     for (let i = 1; i <= n; i++) {
-      const played = i < s.inning || (i === s.inning && (side === 'away' || !s.isTop));
-      let v = played ? (s.scores[side][i - 1] || 0) : '';
-      if (s.gameOver && side === 'home' && i === s.inning && s.isTop && i >= e.game.innings) v = 'X';
-      h += `<td class="${!s.gameOver && i === s.inning ? 'now' : ''}">${v}</td>`;
+      h += `<td class="${!s.gameOver && i === s.inning ? 'now' : ''}">${inningValue(e, side, i)}</td>`;
     }
     return h + `<td class="total">${e.total(side)}</td><td>${s.hits[side]}</td><td>${s.errors[side]}</td></tr>`;
   };
@@ -509,10 +530,7 @@ function bookHTML(e, side) {
   h += '</tr></thead><tbody>';
 
   for (let order = 1; order <= slots; order++) {
-    const names = [];
-    for (const p of plays) if (p.kind === 'batter' && p.order === order && !names.includes(p.batter)) names.push(p.batter);
-    const cur = playerLabel(team.players[order - 1], order);
-    if (!names.includes(cur)) names.push(cur);
+    const names = slotNames(e, side, order);
     h += `<tr><td>${order}</td><td class="name">${names.map(esc).join('<br>')}</td>`;
     for (let inn = 1; inn <= lastInning; inn++) {
       const inPlays = plays.filter(p => p.inning === inn);
@@ -535,6 +553,231 @@ function bookHTML(e, side) {
   for (let i = 1; i <= lastInning; i++) h += `<td>${e.s.scores[side][i - 1] ?? ''}</td>`;
   h += '</tr></tfoot></table></div>';
   return h;
+}
+
+// ===== 送信用テキスト =====
+function resultText(e) {
+  const g = e.game;
+  const n = inningCount(e);
+  const line = (side) => {
+    const cells = [];
+    for (let i = 1; i <= n; i++) { const v = inningValue(e, side, i); cells.push(v === '' ? '-' : v); }
+    return `${e.team(side).name}：${cells.join(' ')}｜計${e.total(side)}`;
+  };
+  const hitters = (side) => e.battingStats(side).filter(r => r.h || r.rbi)
+    .map(r => `${r.name} ${r.h}安打${r.rbi ? r.rbi + '打点' : ''}`).join('、') || 'なし';
+  return [
+    `【${statusLabel(e)}】${g.date || ''} ${g.tournament || ''}`.trim(),
+    `${g.awayTeam.name} ${e.total('away')} - ${e.total('home')} ${g.homeTeam.name}`,
+    '',
+    line('away'),
+    line('home'),
+    '',
+    `◆${g.awayTeam.name}：${hitters('away')}`,
+    `◆${g.homeTeam.name}：${hitters('home')}`
+  ].join('\n');
+}
+
+// ===== スコアブックの画像化（端末内で描画・無料） =====
+const IMG_FONT = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",Meiryo,sans-serif';
+const imgFont = (size, bold) => `${bold ? 'bold ' : ''}${size}px ${IMG_FONT}`;
+const IMG = { headH: 26, lineH: 18, minRowH: 30, pad: 7 };
+
+// セルの中身を「行（区切られた文字のかたまり）の配列」にそろえる
+function toLines(c) {
+  if (Array.isArray(c)) return c.length ? c : [[]];
+  return [[{ t: String(c ?? '') }]];
+}
+function measureLine(ctx, line, bold) {
+  let w = 0;
+  for (const seg of line) { ctx.font = imgFont(seg.s ? 11 : 14, bold || seg.b); w += ctx.measureText(seg.t).width; }
+  return w;
+}
+const rowHeight = (cellLines) => Math.max(IMG.minRowH, Math.max(...cellLines.map(l => l.length)) * IMG.lineH + 12);
+
+function autosize(ctx, t) {
+  t.cols = t.header.map((h, i) => {
+    ctx.font = imgFont(12, true);
+    let w = ctx.measureText(h).width;
+    for (const row of t.rows) for (const line of toLines(row.cells[i])) w = Math.max(w, measureLine(ctx, line, row.bold));
+    return { w: Math.ceil(w) + IMG.pad * 2 + 4, align: (t.leftCols || []).includes(i) ? 'left' : 'center' };
+  });
+  return t;
+}
+const tableWidth = (t) => sum(t.cols.map(c => c.w));
+const tableHeight = (t) => IMG.headH + sum(t.rows.map(r => rowHeight(r.cells.map(toLines))));
+
+function drawTable(ctx, x, y, t) {
+  const W = tableWidth(t);
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#1a5c2e';
+  ctx.fillRect(x, y, W, IMG.headH);
+  let cx = x;
+  t.header.forEach((h, i) => {
+    ctx.font = imgFont(12, true);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(h, cx + (t.cols[i].w - ctx.measureText(h).width) / 2, y + IMG.headH / 2);
+    cx += t.cols[i].w;
+  });
+  let cy = y + IMG.headH;
+  for (const row of t.rows) {
+    const cellLines = row.cells.map(toLines);
+    const rh = rowHeight(cellLines);
+    if (row.bg) { ctx.fillStyle = row.bg; ctx.fillRect(x, cy, W, rh); }
+    cx = x;
+    cellLines.forEach((lines, i) => {
+      const col = t.cols[i];
+      ctx.strokeStyle = '#b9b9aa';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(cx + 0.5, cy + 0.5, col.w, rh);
+      const top = cy + (rh - lines.length * IMG.lineH) / 2 + IMG.lineH / 2;
+      lines.forEach((line, li) => {
+        const lw = measureLine(ctx, line, row.bold);
+        let sx = col.align === 'left' ? cx + IMG.pad : cx + (col.w - lw) / 2;
+        for (const seg of line) {
+          ctx.font = imgFont(seg.s ? 11 : 14, row.bold || seg.b);
+          ctx.fillStyle = seg.c || '#1a1a1a';
+          ctx.fillText(seg.t, sx, top + li * IMG.lineH);
+          sx += ctx.measureText(seg.t).width;
+        }
+      });
+      cx += col.w;
+    });
+    cy += rh;
+  }
+  return cy - y;
+}
+
+function lineScoreModel(e) {
+  const n = inningCount(e);
+  const header = ['', ...Array.from({ length: n }, (_, i) => String(i + 1)), '計', '安', '失'];
+  const rows = ['away', 'home'].map(side => ({
+    cells: [e.team(side).name, ...Array.from({ length: n }, (_, i) => inningValue(e, side, i + 1)),
+      [[{ t: String(e.total(side)), b: true, c: '#1a5c2e' }]], e.s.hits[side], e.s.errors[side]]
+  }));
+  return { header, rows, leftCols: [0] };
+}
+
+function sheetModel(e, side) {
+  const plays = e.plays.filter(p => p.side === side);
+  const last = Math.max(e.game.innings, ...plays.map(p => p.inning));
+  const stats = e.battingStats(side);
+  const keys = ['ab', 'h', 'rbi', 'r', 'sb'];
+  const total = { ab: 0, h: 0, rbi: 0, r: 0, sb: 0 };
+  const rows = [];
+  for (let order = 1; order <= e.lineup(side).length; order++) {
+    const cells = [order, slotNames(e, side, order).map(n => [{ t: n }])];
+    for (let inn = 1; inn <= last; inn++) {
+      const ip = plays.filter(p => p.inning === inn);
+      const lines = ip.filter(p => p.kind === 'batter' && p.order === order).map(p => {
+        const line = [{ t: p.short, c: { hit: '#1565c0', out: '#1a1a1a', other: '#c25e00' }[CATEGORY[p.type]] }];
+        if (p.rbi > 0) line.push({ t: ` ${p.rbi}点`, s: true, c: '#5f6368' });
+        if (p.endsHalf) line.push({ t: ' /', c: '#5f6368' });
+        return line;
+      });
+      const marks = [];
+      if (ip.some(p => (p.stealers || []).some(st => st.order === order))) marks.push({ t: ' 盗', s: true, c: '#6a1b9a' });
+      if (ip.some(p => (p.scorers || []).some(sc => sc.order === order))) marks.push({ t: ' ●', c: '#d32f2f' });
+      if (marks.length) { if (!lines.length) lines.push([]); lines[lines.length - 1].push(...marks); }
+      cells.push(lines);
+    }
+    const mine = stats.filter(r => r.order === order);
+    for (const k of keys) {
+      const v = sum(mine.map(r => r[k]));
+      total[k] += v;
+      cells.push(v);
+    }
+    rows.push({ cells });
+  }
+  rows.push({
+    bg: '#f4f4ee', bold: true,
+    cells: ['', '計', ...Array.from({ length: last }, (_, i) => e.s.scores[side][i] ?? ''), ...keys.map(k => total[k])]
+  });
+  return {
+    header: ['打順', '選手', ...Array.from({ length: last }, (_, i) => `${i + 1}回`), '打数', '安打', '打点', '得点', '盗塁'],
+    rows, leftCols: [1]
+  };
+}
+
+function pitcherModel(e, side) {
+  const rows = e.pitchingStats(side).map(r => ({ cells: [r.name, r.pitches, r.bf, r.h, r.k, r.bb, r.r] }));
+  if (!rows.length) rows.push({ cells: ['記録なし', '', '', '', '', '', ''] });
+  return { header: ['投手', '球数', '打者', '被安打', '奪三振', '四死球', '失点'], rows, leftCols: [0] };
+}
+
+// 1チーム分（紙のスコアブックの1ページ分）を画像にする
+function buildSheetCanvas(e, side) {
+  const g = e.game;
+  const m = document.createElement('canvas').getContext('2d');
+  const line = autosize(m, lineScoreModel(e));
+  const sheet = autosize(m, sheetModel(e, side));
+  const pitch = autosize(m, pitcherModel(e, side));
+  const meta = `${g.date || ''} ${g.tournament || ''}　${statusLabel(e)}`.trim();
+  const score = `${g.awayTeam.name}  ${e.total('away')} - ${e.total('home')}  ${g.homeTeam.name}`;
+  m.font = imgFont(22, true);
+  const scoreW = m.measureText(score).width;
+  m.font = imgFont(13);
+  const P = 20;
+  const W = Math.ceil(Math.max(tableWidth(line), tableWidth(sheet), tableWidth(pitch), scoreW, m.measureText(meta).width, 340)) + P * 2;
+  const titleH = 70, secH = 34, gap = 18, footH = 40;
+  const H = P + titleH + tableHeight(line) + gap + secH + tableHeight(sheet) + gap + secH + tableHeight(pitch) + footH + P;
+
+  const scale = 2;
+  const c = document.createElement('canvas');
+  c.width = W * scale;
+  c.height = H * scale;
+  const ctx = c.getContext('2d');
+  ctx.scale(scale, scale);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, W, H);
+
+  let y = P;
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#5f6368';
+  ctx.font = imgFont(13);
+  ctx.fillText(meta, P, y + 14);
+  ctx.fillStyle = '#1a1a1a';
+  ctx.font = imgFont(22, true);
+  ctx.fillText(score, P, y + 48);
+  y += titleH;
+  y += drawTable(ctx, P, y, line) + gap;
+
+  const section = (text) => {
+    ctx.fillStyle = '#1a5c2e';
+    ctx.fillRect(P, y + 6, 5, 20);
+    ctx.font = imgFont(16, true);
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#1a1a1a';
+    ctx.fillText(text, P + 12, y + 16);
+    y += secH;
+  };
+  section(`${side === 'away' ? '先攻' : '後攻'}　${e.team(side).name}　打撃`);
+  y += drawTable(ctx, P, y, sheet) + gap;
+  section(`${e.team(side).name}　投手`);
+  y += drawTable(ctx, P, y, pitch);
+
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = imgFont(11);
+  ctx.fillStyle = '#5f6368';
+  ctx.fillText('●＝得点　○点＝打点　盗＝盗塁　/＝この打者でチェンジ', P, y + 24);
+  ctx.textAlign = 'right';
+  ctx.fillText('⚾ 野球スコアブック', W - P, y + 24);
+  return c;
+}
+
+async function buildShareFiles(e) {
+  const g = e.game;
+  const safe = (s) => String(s || '').replace(/[\\/:*?"<>|\s]+/g, '_');
+  const files = [];
+  for (const side of ['away', 'home']) {
+    const canvas = buildSheetCanvas(e, side);
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
+    const name = `スコア_${safe(g.date)}_${side === 'away' ? '先攻' : '後攻'}_${safe(e.team(side).name)}.png`;
+    files.push(new File([blob], name, { type: 'image/png' }));
+  }
+  return files;
 }
 
 // ===== アプリ本体 =====
@@ -602,6 +845,11 @@ class App {
       }
     });
     $('btn-show-result').addEventListener('click', () => this.showSummary(this.engine.game.id));
+    $('btn-gameover-share').addEventListener('click', () => this.openShare(this.engine));
+    $('btn-open-share').addEventListener('click', () => { this.closeModal('modal-menu'); this.openShare(this.engine); });
+    $('btn-share-images').addEventListener('click', () => this.shareImages());
+    $('btn-save-images').addEventListener('click', () => this.saveImages());
+    $('btn-copy-text').addEventListener('click', () => this.copyText());
 
     document.querySelectorAll('#sub-team-seg .seg-btn').forEach(b => b.addEventListener('click', () => this.openSub(b.dataset.side)));
     $('btn-sub-save').addEventListener('click', () => this.saveSub());
@@ -973,42 +1221,61 @@ class App {
         ${bookHTML(e, 'away')}${bookHTML(e, 'home')}
       </section>
       <div class="summary-actions">
-        <button class="btn btn-primary btn-large" id="btn-copy-result">📋 結果をコピー（LINEなどに貼れます）</button>
+        <button class="btn btn-primary btn-large" id="btn-summary-share">📤 LINE・メールで送る</button>
         <button class="btn btn-secondary" id="btn-reopen">記録画面に戻る（修正する）</button>
       </div>`;
-    $('btn-copy-result').addEventListener('click', () => this.copyResult(e));
+    $('btn-summary-share').addEventListener('click', () => this.openShare(e));
     $('btn-reopen').addEventListener('click', () => this.openGame(game.id));
     this.show('summary');
   }
 
-  async copyResult(e) {
-    const g = e.game;
-    const n = Math.max(g.innings, e.s.scores.away.length);
-    const line = (side) => {
-      const cells = [];
-      for (let i = 0; i < n; i++) {
-        const played = i + 1 < e.s.inning || (i + 1 === e.s.inning && (side === 'away' || !e.s.isTop));
-        cells.push(played ? e.s.scores[side][i] : (side === 'home' && i + 1 === e.s.inning && i + 1 >= g.innings ? 'X' : '-'));
-      }
-      return `${e.team(side).name}：${cells.join(' ')}｜${e.total(side)}`;
-    };
-    const hitters = (side) => e.battingStats(side).filter(r => r.h || r.rbi)
-      .map(r => `${r.name} ${r.h}安打${r.rbi ? r.rbi + '打点' : ''}`).join('、') || 'なし';
-    const text = [
-      `【試合結果】${g.date || ''} ${g.tournament || ''}`.trim(),
-      `${g.awayTeam.name} ${e.total('away')} - ${e.total('home')} ${g.homeTeam.name}`,
-      '',
-      line('away'),
-      line('home'),
-      '',
-      `◆${g.awayTeam.name}：${hitters('away')}`,
-      `◆${g.homeTeam.name}：${hitters('home')}`
-    ].join('\n');
+  // ===== LINE・メールで送る =====
+  // 画像は先に作っておく（送信ボタンを押した瞬間に共有画面を開かないとスマホで弾かれるため）
+  async openShare(e) {
+    this.shareText = resultText(e);
+    this.shareTitle = `${e.game.awayTeam.name} ${e.total('away')}-${e.total('home')} ${e.game.homeTeam.name}`;
+    this.shareFiles = [];
+    $('link-share-line').href = `https://line.me/R/share?text=${encodeURIComponent(this.shareText)}`;
+    $('link-share-mail').href = `mailto:?subject=${encodeURIComponent(`【${statusLabel(e)}】${this.shareTitle}`)}&body=${encodeURIComponent(this.shareText)}`;
+    $('share-title').textContent = e.s.gameOver ? 'LINE・メールで送る' : '途中経過を送る';
+    $('share-previews').innerHTML = '<div class="spinner"></div>';
+    this.openModal('modal-share');
+    this.shareFiles = await buildShareFiles(e);
+    (this.previewUrls || []).forEach(u => URL.revokeObjectURL(u));
+    this.previewUrls = this.shareFiles.map(f => URL.createObjectURL(f));
+    $('share-previews').innerHTML = this.previewUrls.map((u, i) =>
+      `<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="スコアブック画像${i + 1}"></a>`).join('');
+    const canShareFiles = !!(navigator.canShare && navigator.canShare({ files: this.shareFiles }));
+    $('btn-share-images').classList.toggle('hidden', !canShareFiles);
+    $('share-no-direct').classList.toggle('hidden', canShareFiles);
+  }
+
+  async shareImages() {
     try {
-      await navigator.clipboard.writeText(text);
-      this.toast('コピーしました');
+      await navigator.share({ files: this.shareFiles, title: this.shareTitle });
+    } catch (err) {
+      if (err.name !== 'AbortError') this.toast('送れませんでした<small>「画像を保存」してからLINEで送ってください</small>', 2600);
+    }
+  }
+
+  saveImages() {
+    this.shareFiles.forEach((f, i) => setTimeout(() => {
+      const a = document.createElement('a');
+      a.href = this.previewUrls[i];
+      a.download = f.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }, i * 600));
+    this.toast('画像を保存しました<small>写真アプリやダウンロードから送れます</small>', 2400);
+  }
+
+  async copyText() {
+    try {
+      await navigator.clipboard.writeText(this.shareText);
+      this.toast('コピーしました<small>LINEやメールに貼り付けてください</small>');
     } catch {
-      prompt('下の文字をコピーしてください', text);
+      prompt('下の文字をコピーしてください', this.shareText);
     }
   }
 
