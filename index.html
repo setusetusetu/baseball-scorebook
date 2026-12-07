@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#1a5c2e">
   <title>野球スコアブック</title>
-  <link rel="stylesheet" href="css/styles.css?v=6">
+  <link rel="stylesheet" href="css/styles.css?v=7">
 </head>
 <body>
   <!-- ========== ホーム ========== -->
@@ -102,6 +102,14 @@
           <summary>DH制で、投手が打順に入っていないとき</summary>
           <div class="ep-row"><input type="text" data-ep="name" placeholder="投手の名前"><input type="text" inputmode="numeric" data-ep="number" placeholder="#"></div>
         </details>
+        <details class="bench-box" id="bench-away-box">
+          <summary>👥 控え選手（<span class="bench-count">0</span>人）… 登録すると交代のとき選ぶだけ</summary>
+          <table class="player-table bench-table" id="bench-away">
+            <thead><tr><th>控え選手の名前</th><th>背番号</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <button type="button" class="btn btn-copy btn-sm btn-bench-add" data-bench="bench-away">＋ 行を追加</button>
+        </details>
       </section>
 
       <section class="card" data-team-card="home">
@@ -121,6 +129,14 @@
         <details class="ep-box" id="ep-home">
           <summary>DH制で、投手が打順に入っていないとき</summary>
           <div class="ep-row"><input type="text" data-ep="name" placeholder="投手の名前"><input type="text" inputmode="numeric" data-ep="number" placeholder="#"></div>
+        </details>
+        <details class="bench-box" id="bench-home-box">
+          <summary>👥 控え選手（<span class="bench-count">0</span>人）… 登録すると交代のとき選ぶだけ</summary>
+          <table class="player-table bench-table" id="bench-home">
+            <thead><tr><th>控え選手の名前</th><th>背番号</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <button type="button" class="btn btn-copy btn-sm btn-bench-add" data-bench="bench-home">＋ 行を追加</button>
         </details>
       </section>
 
@@ -375,7 +391,21 @@
         <button class="seg-btn active" data-side="away"></button>
         <button class="seg-btn" data-side="home"></button>
       </div>
-      <p class="modal-desc">代打・代走・投手交代は、その打順の選手名・背番号・守備を書きかえて「保存」してください。</p>
+      <div class="sub-quick">
+        <p class="sub-quick-title">🔁 控え選手と交代（代打・代走・守備固め）</p>
+        <div class="sub-quick-row">
+          <select id="sub-out" aria-label="下がる選手"></select>
+          <span class="sub-arrow">→</span>
+          <select id="sub-in" aria-label="入る選手"></select>
+        </div>
+        <button type="button" class="btn btn-secondary" id="btn-sub-swap">交代する</button>
+      </div>
+      <div class="sub-quick">
+        <p class="sub-quick-title">⚾ 投手交代</p>
+        <select id="sub-pitcher" aria-label="新しい投手"></select>
+        <button type="button" class="btn btn-secondary" id="btn-sub-pitcher">この選手を投手にする</button>
+      </div>
+      <p class="modal-desc">下の表に反映されます。<b>最後に「保存」</b>を押すと確定します。守備位置だけの変更は、表の「守備」を直接変えてください。</p>
       <table class="player-table" id="sub-table">
         <thead><tr><th>打順</th><th>守備</th><th>選手名</th><th>背番号</th></tr></thead>
         <tbody></tbody>
@@ -383,6 +413,14 @@
       <details class="ep-box" id="ep-sub">
         <summary>DH制で、投手が打順に入っていないとき</summary>
         <div class="ep-row"><input type="text" data-ep="name" placeholder="投手の名前"><input type="text" inputmode="numeric" data-ep="number" placeholder="#"></div>
+      </details>
+      <details class="bench-box" id="bench-sub-box">
+        <summary>👥 控え選手（<span class="bench-count">0</span>人）… 登録すると交代のとき選ぶだけ</summary>
+        <table class="player-table bench-table" id="bench-sub">
+          <thead><tr><th>控え選手の名前</th><th>背番号</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <button type="button" class="btn btn-copy btn-sm btn-bench-add" data-bench="bench-sub">＋ 行を追加</button>
       </details>
       <button class="btn btn-primary btn-block" id="btn-sub-save">保存</button>
       <button class="btn btn-cancel" data-close="modal-sub">キャンセル</button>
@@ -477,6 +515,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="js/app.js?v=6"></script>
+  <script src="js/app.js?v=7"></script>
 </body>
 </html>

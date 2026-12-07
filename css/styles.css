@@ -514,3 +514,19 @@ button { font-family: inherit; cursor: pointer; }
 .ep-box summary { cursor: pointer; padding: 4px 0; }
 .ep-row { display: grid; grid-template-columns: 1fr 70px; gap: 8px; margin-top: 6px; }
 .ep-row input { border: 1px solid var(--border); border-radius: 8px; padding: 9px; font-size: 16px; }
+
+/* ===== v7：控え選手・かんたん交代 ===== */
+.bench-box { margin-top: 10px; font-size: 13px; }
+.bench-box summary { cursor: pointer; padding: 8px 10px; background: #f1f6f1; border-radius: 8px; color: var(--green); font-weight: 700; }
+.bench-table { margin-top: 8px; }
+.bench-table th:last-child, .bench-table td:last-child { width: 70px; }
+.btn-bench-add { margin-top: 8px; }
+.sub-quick { background: #f4f8f4; border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+.sub-quick-title { font-weight: 700; font-size: 14px; margin-bottom: 8px; color: var(--green); }
+.sub-quick select { width: 100%; padding: 9px; border: 1px solid var(--border); border-radius: 8px; font-size: 15px; background: #fff; }
+.sub-quick-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: center; }
+.sub-quick-row select { font-size: 14px; padding: 9px 4px; }
+.sub-arrow { font-weight: 800; color: var(--muted); }
+.sub-quick .btn-secondary { margin-top: 8px; padding: 10px; }
+.sub-quick .btn-secondary:disabled { opacity: 0.5; }
+.player-table tr.changed td { background: #fff7d6; }

@@ -166,7 +166,8 @@ class GameEngine {
     this.history.push(JSON.stringify({
       s: this.s, n: this.plays.length, innings: this.game.innings,
       lineups: { away: this.lineup('away'), home: this.lineup('home') },
-      pitchers: { away: this.team('away').pitcher || null, home: this.team('home').pitcher || null }
+      pitchers: { away: this.team('away').pitcher || null, home: this.team('home').pitcher || null },
+      benches: { away: this.team('away').bench || [], home: this.team('home').bench || [] }
     }));
     if (this.history.length > HISTORY_LIMIT) this.history.shift();
   }
@@ -182,6 +183,7 @@ class GameEngine {
     this.game.awayTeam.players = h.lineups.away;
     this.game.homeTeam.players = h.lineups.home;
     if (h.pitchers) { this.game.awayTeam.pitcher = h.pitchers.away; this.game.homeTeam.pitcher = h.pitchers.home; }
+    if (h.benches) { this.game.awayTeam.bench = h.benches.away; this.game.homeTeam.bench = h.benches.home; }
     this.save();
     return { play: undonePlay };
   }
@@ -452,10 +454,11 @@ class GameEngine {
     this.save();
   }
 
-  updateLineup(side, players, pitcher) {
+  updateLineup(side, players, pitcher, bench) {
     this.pushHistory();
     this.game[side + 'Team'].players = players;
     this.game[side + 'Team'].pitcher = pitcher || null;
+    if (bench) this.game[side + 'Team'].bench = bench;
     this.save();
   }
 
@@ -1319,6 +1322,13 @@ class App {
 
     document.querySelectorAll('#sub-team-seg .seg-btn').forEach(b => b.addEventListener('click', () => this.openSub(b.dataset.side)));
     $('btn-sub-save').addEventListener('click', () => this.saveSub());
+    $('btn-sub-swap').addEventListener('click', () => this.subSwap());
+    $('btn-sub-pitcher').addEventListener('click', () => this.subPitcher());
+    document.querySelectorAll('.btn-bench-add').forEach(b => b.addEventListener('click', () => this.addBenchRow(b.dataset.bench)));
+    for (const id of ['bench-away', 'bench-home', 'bench-sub']) {
+      $(id).addEventListener('input', () => { this.updateBenchCount(id); if (id === 'bench-sub') this.renderSubQuick(); });
+    }
+    $('sub-table').addEventListener('change', () => this.renderSubQuick());
 
     document.querySelectorAll('.btn-ocr').forEach(b => b.addEventListener('click', () => this.openOCR(b.dataset.team)));
     for (const id of ['input-ocr-file', 'input-ocr-file2']) {
@@ -1384,6 +1394,8 @@ class App {
     this.fillPlayerTable($('table-home'), []);
     this.fillExtraPitcher('ep-away', null);
     this.fillExtraPitcher('ep-home', null);
+    this.fillBench('bench-away', []);
+    this.fillBench('bench-home', []);
     this.renderTeamPicks();
   }
 
@@ -1448,14 +1460,14 @@ class App {
       tournament: $('input-tournament').value.trim(),
       innings: +$('input-innings').value || 6,
       pitchLimit: +$('input-pitch-limit').value,
-      awayTeam: { name: $('input-away-team').value.trim() || '先攻チーム', players: away, pitcher: epAway },
-      homeTeam: { name: $('input-home-team').value.trim() || '後攻チーム', players: home, pitcher: epHome },
+      awayTeam: { name: $('input-away-team').value.trim() || '先攻チーム', players: away, pitcher: epAway, bench: this.readBench('bench-away') },
+      homeTeam: { name: $('input-home-team').value.trim() || '後攻チーム', players: home, pitcher: epHome, bench: this.readBench('bench-home') },
       status: 'playing',
       createdAt: Date.now()
     };
     // 次の試合で呼び出せるよう、両チームのメンバーを保存しておく
-    if ($('input-away-team').value.trim()) this.teams.save(game.awayTeam.name, away);
-    if ($('input-home-team').value.trim()) this.teams.save(game.homeTeam.name, home);
+    if ($('input-away-team').value.trim()) this.teams.save(game.awayTeam.name, away, game.awayTeam.bench);
+    if ($('input-home-team').value.trim()) this.teams.save(game.homeTeam.name, home, game.homeTeam.bench);
     this.engine = new GameEngine(game, (g) => this.storage.save(g));
     this.engine.save();
     this.show('game');
@@ -1701,6 +1713,40 @@ class App {
     this.toast(`ゲームセット<small>${e.total('away')} - ${e.total('home')}（${esc(reason === '試合終了' ? '終了' : reason)}）</small>`, 2200);
   }
 
+  // ===== 控え選手の表 =====
+  fillBench(id, bench, minRows = 4) {
+    const list = bench || [];
+    let html = '';
+    for (let i = 0; i < Math.max(minRows, list.length + 1); i++) html += this.benchRowHTML(list[i]);
+    $(id).querySelector('tbody').innerHTML = html;
+    this.updateBenchCount(id);
+  }
+
+  benchRowHTML(p = {}) {
+    return `<tr>
+      <td><input type="text" data-field="name" value="${esc(p.name)}" placeholder="控え選手の名前"></td>
+      <td><input type="text" inputmode="numeric" data-field="number" value="${esc(p.number)}" placeholder="#"></td>
+    </tr>`;
+  }
+
+  addBenchRow(id) {
+    $(id).querySelector('tbody').insertAdjacentHTML('beforeend', this.benchRowHTML());
+    const inputs = $(id).querySelectorAll('[data-field="name"]');
+    inputs[inputs.length - 1].focus();
+  }
+
+  readBench(id) {
+    return [...$(id).querySelectorAll('tbody tr')].map(tr => ({
+      name: tr.querySelector('[data-field="name"]').value.trim(),
+      number: tr.querySelector('[data-field="number"]').value.trim()
+    })).filter(p => p.name);
+  }
+
+  updateBenchCount(id) {
+    const box = $(id + '-box');
+    if (box) box.querySelector('.bench-count').textContent = this.readBench(id).length;
+  }
+
   // ===== 選手交代 =====
   openSub(side) {
     this.subSide = side;
@@ -1712,7 +1758,100 @@ class App {
     this.fillPlayerTable($('sub-table'), e.lineup(side), e.lineup(side).length);
     this.fillExtraPitcher('ep-sub', e.team(side).pitcher);
     $('ep-sub').open = !!e.team(side).pitcher;
+    this.fillBench('bench-sub', e.team(side).bench, 2);
+    $('bench-sub-box').open = false;
+    this.renderSubQuick();
     this.openModal('modal-sub');
+  }
+
+  // 交代画面の表（まだ保存していない状態）を読む
+  subRows() {
+    return [...$('sub-table').querySelectorAll('tbody tr')].map(tr => ({
+      tr,
+      pos: tr.querySelector('[data-field="position"]'),
+      name: tr.querySelector('[data-field="name"]'),
+      number: tr.querySelector('[data-field="number"]')
+    }));
+  }
+
+  renderSubQuick() {
+    const rows = this.subRows();
+    const bench = this.readBench('bench-sub');
+    const posLabel = (v) => (+v === 10 ? 'DH' : POS_SHORT[+v] || '');
+    const who = (r, i) => `${i + 1}番 ${r.name.value || `${i + 1}番打者`}${r.pos.value ? `（${posLabel(r.pos.value)}）` : ''}`;
+    $('sub-out').innerHTML = rows.map((r, i) => `<option value="${i}">${esc(who(r, i))}</option>`).join('');
+    const benchOpts = bench.map((p, j) => `<option value="${j}">${esc(p.name)}${p.number ? ` #${esc(p.number)}` : ''}</option>`).join('');
+    $('sub-in').innerHTML = benchOpts || '<option value="">控えなし（下で追加）</option>';
+    $('btn-sub-swap').disabled = !bench.length;
+
+    const pIdx = rows.findIndex(r => +r.pos.value === 1);
+    const ep = this.readExtraPitcher('ep-sub');
+    const cur = pIdx >= 0 ? rows[pIdx].name.value : ep?.name;
+    const opts = [];
+    rows.forEach((r, i) => { if (i !== pIdx && r.name.value) opts.push(`<option value="row:${i}">${esc(who(r, i))}${pIdx >= 0 ? ' ↔ 守備を入れ替え' : ''}</option>`); });
+    bench.forEach((p, j) => opts.push(`<option value="bench:${j}">控え：${esc(p.name)}${p.number ? ` #${esc(p.number)}` : ''}</option>`));
+    $('sub-pitcher').innerHTML = `<option value="">今の投手：${esc(cur || '未登録')} → 次の投手を選ぶ</option>` + opts.join('');
+  }
+
+  // 控え選手を打順に入れる（下がった選手は再出場できないので控えには戻さない）
+  subSwap() {
+    const i = +$('sub-out').value;
+    const j = $('sub-in').value;
+    if (j === '') return;
+    const bench = this.readBench('bench-sub');
+    const p = bench[+j];
+    const r = this.subRows()[i];
+    const outName = r.name.value || `${i + 1}番打者`;
+    r.name.value = p.name;
+    r.number.value = p.number;
+    bench.splice(+j, 1);
+    this.fillBench('bench-sub', bench, 2);
+    this.renderSubQuick();
+    r.tr.classList.add('changed');
+    this.toast(`${i + 1}番：${esc(outName)} → ${esc(p.name)}<small>守備が変わるときは表の「守備」も直して「保存」</small>`, 2600);
+  }
+
+  subPitcher() {
+    const v = $('sub-pitcher').value;
+    if (!v) return;
+    const rows = this.subRows();
+    const pIdx = rows.findIndex(r => +r.pos.value === 1);
+    const ep = this.readExtraPitcher('ep-sub');
+    const [kind, idx] = v.split(':');
+    let msg = '';
+    if (kind === 'row') {
+      const r = rows[+idx];
+      const oldPos = r.pos.value;
+      r.pos.value = '1';
+      r.tr.classList.add('changed');
+      if (pIdx >= 0) {
+        rows[pIdx].pos.value = oldPos;
+        rows[pIdx].tr.classList.add('changed');
+        msg = `${r.name.value}が投手に、${rows[pIdx].name.value}は${oldPos ? POS_NAME[+oldPos] : '守備なし'}へ`;
+      } else {
+        // 打順外の投手（DH制）がいた場合：その投手は下がり、DHは解除
+        this.fillExtraPitcher('ep-sub', null);
+        msg = `${r.name.value}が投手に（打順外の投手は交代）`;
+      }
+    } else {
+      const bench = this.readBench('bench-sub');
+      const p = bench[+idx];
+      if (pIdx >= 0) {
+        const r = rows[pIdx];
+        msg = `${r.name.value || '投手'} → ${p.name}（${pIdx + 1}番に入ります）`;
+        r.name.value = p.name;
+        r.number.value = p.number;
+        r.tr.classList.add('changed');
+      } else {
+        msg = `${ep?.name || '投手'} → ${p.name}（打順外の投手）`;
+        this.fillExtraPitcher('ep-sub', { name: p.name, number: p.number });
+        $('ep-sub').open = true;
+      }
+      bench.splice(+idx, 1);
+      this.fillBench('bench-sub', bench, 2);
+    }
+    this.renderSubQuick();
+    this.toast(`投手交代：${esc(msg)}<small>よければ「保存」を押してください</small>`, 2800);
   }
 
   saveSub() {
@@ -1723,7 +1862,7 @@ class App {
       name: tr.querySelector('[data-field="name"]').value.trim(),
       number: tr.querySelector('[data-field="number"]').value.trim()
     }));
-    this.engine.updateLineup(this.subSide, rows, this.readExtraPitcher('ep-sub'));
+    this.engine.updateLineup(this.subSide, rows, this.readExtraPitcher('ep-sub'), this.readBench('bench-sub'));
     this.closeModal('modal-sub');
     this.renderGame();
     this.toast('選手を変更しました');
@@ -2016,6 +2155,7 @@ class App {
     const side = sel.dataset.team;
     $(side === 'away' ? 'input-away-team' : 'input-home-team').value = t.name;
     this.fillPlayerTable($(side === 'away' ? 'table-away' : 'table-home'), t.players);
+    this.fillBench(side === 'away' ? 'bench-away' : 'bench-home', t.bench || []);
     this.toast(`「${esc(t.name)}」を入れました<small>今日のオーダーに合わせて直してください</small>`, 2200);
   }
 
@@ -2230,6 +2370,7 @@ class App {
 
   showOcrResult(parsed, text, mode = 'photo') {
     this.ocrMode = mode;
+    this.ocrBench = parsed.bench || [];
     const o = this.ocr;
     $('ocr-image').parentElement.classList.toggle('hidden', mode === 'hand');
     $('btn-ocr-recrop').textContent = mode === 'hand' ? '↺ 文字を貼り付け直す' : '↺ 範囲を選び直して読み直す';
@@ -2257,8 +2398,10 @@ class App {
     const name = $('ocr-team-name').value.trim();
     if (name) $(side === 'away' ? 'input-away-team' : 'input-home-team').value = name;
     this.fillPlayerTable($(side === 'away' ? 'table-away' : 'table-home'), this.readPlayerTable($('ocr-table')));
+    const bench = this.ocrBench || [];
+    if (bench.length) this.fillBench(side === 'away' ? 'bench-away' : 'bench-home', bench);
     this.closeModal('modal-ocr');
-    this.toast('登録しました');
+    this.toast(bench.length ? `登録しました<small>控え選手${bench.length}人も入れました</small>` : '登録しました');
   }
 }
 
@@ -2268,10 +2411,10 @@ class TeamStore {
   all() {
     try { return JSON.parse(localStorage.getItem(this.KEY) || '[]'); } catch { return []; }
   }
-  save(name, players) {
+  save(name, players, bench) {
     if (!name || !players.some(p => p.name)) return;
     const list = this.all().filter(t => t.name !== name);
-    list.unshift({ name, players: players.map(p => ({ position: p.position, name: p.name, number: p.number })), savedAt: Date.now() });
+    list.unshift({ name, players: players.map(p => ({ position: p.position, name: p.name, number: p.number })), bench: (bench || []).map(p => ({ name: p.name, number: p.number })), savedAt: Date.now() });
     try { localStorage.setItem(this.KEY, JSON.stringify(list.slice(0, 30))); } catch { /* 容量不足なら保存しない */ }
   }
 }
@@ -2390,7 +2533,8 @@ function parseOrderText(text) {
   for (const raw of text.split('\n')) {
     const line = norm(raw).trim();
     if (!line) continue;
-    if (/打順|背番号|氏名|選手名|監督|コーチ|主将|代表者|スコアラー|メンバー表|マネージャー|控え|補欠|大会|回戦|球場|試合|責任者|記入/.test(line)) continue;
+    if (/控え|補欠|ベンチ入り/.test(line)) break; // ここから下は控え選手
+    if (/打順|背番号|氏名|選手名|監督|コーチ|主将|代表者|スコアラー|メンバー表|マネージャー|大会|回戦|球場|試合|責任者|記入/.test(line)) continue;
     if (/\d+\s*月\s*\d+\s*日|\d{4}\s*年/.test(line)) continue;
 
     const tokens = line.match(new RegExp(`\\d+|[${JP}]+`, 'g')) || [];
@@ -2436,7 +2580,8 @@ function parseOrderText(text) {
   const TEAM_RE = /少年|クラブ|ジュニア|ファイターズ|ズ$|団|野球|チーム|スポーツ|学童/;
   const teamName = teamCandidates.find(t => TEAM_RE.test(t)) || teamCandidates[0] || '';
   const rowFound = players.filter(p => p.name).length;
-  if (rowFound >= 5) return { teamName, players };
+  const bench = parseBench(text, norm, JP);
+  if (rowFound >= 5) return { teamName, players, bench };
 
   // ---- 列ごとに読まれた場合（Googleレンズ等でよくある：打順の列 → 名前の列 → 背番号の列 の順に並ぶ） ----
   const colTeam = teamCandidates.find(t => TEAM_RE.test(t)) || '';
@@ -2447,7 +2592,7 @@ function parseOrderText(text) {
   for (const raw of text.split('\n')) {
     const line = norm(raw).trim();
     if (!line) continue;
-    if (/控え|補欠|監督|コーチ|スコアラー|マネージャー|責任者/.test(line)) break; // ここから下は先発メンバーではない
+    if (/控え|補欠|ベンチ入り|監督|コーチ|スコアラー|マネージャー|責任者/.test(line)) break; // ここから下は先発メンバーではない
     if (/打順|背番号|氏名|選手名|メンバー表|大会|回戦|球場|試合|記入|守備/.test(line)) continue;
     if (/\d+\s*月\s*\d+\s*日|\d{4}\s*年/.test(line)) continue;
     if (/D\s*H|ＤＨ/i.test(line)) dhSeen = true;
@@ -2466,7 +2611,7 @@ function parseOrderText(text) {
       lineNames.filter(t => t.length >= 2 && t.length <= 10).forEach(t => names.push(t));
     }
   }
-  if (names.length <= rowFound) return { teamName, players };
+  if (names.length <= rowFound) return { teamName, players, bench };
 
   // 打順の並び（1,2,3,…）を探して取り除く
   // 10人目はDHの表示があるときか、名前が11以上（チーム名を含む）のときだけ
@@ -2500,7 +2645,35 @@ function parseOrderText(text) {
   const out = Array.from({ length: 10 }, (_, i) => i < n
     ? { position: positions[i] || 0, name: names[i] || '', number: numbers[i] !== undefined ? String(numbers[i]).slice(0, 3) : '' }
     : { position: 0, name: '', number: '' });
-  return { teamName: team, players: out };
+  return { teamName: team, players: out, bench };
+}
+
+// 「控え」より下の行から、控え選手（名前と背番号）を取り出す
+function parseBench(text, norm, JP) {
+  const lines = text.split('\n').map(l => norm(l).trim());
+  const start = lines.findIndex(l => /控え|補欠|ベンチ入り/.test(l));
+  if (start < 0) return [];
+  const entries = [];
+  const looseNums = [];
+  const join = (parts) => (parts.join('').length / parts.length < 1.6 ? parts.join('') : parts.join(' '));
+  const re = new RegExp(`\\d+|[${JP}]+`, 'g');
+  for (const line of lines.slice(start)) {
+    if (/監督|コーチ|スコアラー|マネージャー|責任者|代表者/.test(line)) break;
+    const cleaned = line.replace(/控え|補欠|ベンチ入り|選手|氏名|名前|背番号/g, ' ');
+    let parts = [];
+    for (const t of cleaned.match(re) || []) {
+      if (/^\d+$/.test(t)) {
+        if (parts.length) { entries.push({ name: join(parts), number: t.slice(0, 3) }); parts = []; }
+        else looseNums.push(t.slice(0, 3));
+      } else {
+        parts.push(t);
+      }
+    }
+    if (parts.length) entries.push({ name: join(parts), number: '' });
+  }
+  // 名前の列と背番号の列が別々に読まれたときは、順番に組み合わせる
+  for (const en of entries) if (!en.number && looseNums.length) en.number = looseNums.shift();
+  return entries.filter(en => { const n = en.name.replace(/\s/g, ''); return n.length >= 2 && n.length <= 10; }).slice(0, 15);
 }
 
 const app = new App();
