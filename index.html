@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#1a5c2e">
   <title>野球スコアブック</title>
-  <link rel="stylesheet" href="css/styles.css?v=7">
+  <link rel="stylesheet" href="css/styles.css?v=8">
 </head>
 <body>
   <!-- ========== ホーム ========== -->
@@ -308,10 +308,10 @@
           <li>このアプリに戻って、下のボタンを押す</li>
         </ol>
         <button class="btn btn-primary btn-block" id="btn-hand-clipboard">📋 コピーした文字を読み込む</button>
-        <p class="form-error hidden" id="hand-error"></p>
         <p class="share-sub">うまくいかないときは、ここを長押しして「ペースト」</p>
         <textarea id="hand-text" class="import-text" rows="4" placeholder="Googleレンズでコピーした文字を貼り付け"></textarea>
         <button class="btn btn-secondary" id="btn-hand-parse">貼り付けた文字を読み込む</button>
+        <p class="form-error hidden" id="hand-error"></p>
         <p class="hint">iPhoneのカメラ・写真アプリの「テキスト認識表示」でも同じようにコピーできます（手書きはGoogleレンズの方がよく読めます）。</p>
       </div>
       <div id="ocr-step-crop" class="hidden">
@@ -515,6 +515,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="js/app.js?v=7"></script>
+  <script src="js/app.js?v=8"></script>
 </body>
 </html>

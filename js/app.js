@@ -2358,14 +2358,29 @@ class App {
   handError(msg) {
     $('hand-error').textContent = msg;
     $('hand-error').classList.remove('hidden');
+    $('hand-error').scrollIntoView({ block: 'center', behavior: 'smooth' });
+    this.toast(esc(msg).replace('。', '。<small>') + '</small>', 3200);
   }
 
   handParse(text) {
     $('hand-error').classList.add('hidden');
-    if (!String(text || '').trim()) { this.handError('文字がありません。Googleレンズで「コピー」してから押してください。'); return; }
-    const parsed = parseOrderText(text);
-    if (!parsed.players.some(p => p.name)) { this.handError('選手の名前が見つかりませんでした。オーダー表の部分の文字をコピーしてください。'); return; }
+    if (!String(text || '').trim()) { this.handError('文字がありません。Googleレンズで「コピー」してから、上の欄に貼り付けてください。'); return; }
+    let parsed;
+    try {
+      parsed = parseOrderText(text);
+    } catch (err) {
+      console.error(err);
+      parsed = null;
+    }
+    // 表の形がわからなくても、名前らしい行を上から順に入れる（あとで直せる）
+    if (!parsed || !parsed.players.some(p => p.name)) parsed = { teamName: '', players: simpleNameList(text), bench: [] };
+    if (!parsed.players.some(p => p.name)) {
+      this.handError('選手の名前が見つかりませんでした。オーダー表の部分の文字をコピーしてください。');
+      return;
+    }
     this.showOcrResult(parsed, text, 'hand');
+    const mc = document.querySelector('#modal-ocr .modal-content');
+    if (mc) mc.scrollTop = 0;
   }
 
   showOcrResult(parsed, text, mode = 'photo') {
@@ -2533,7 +2548,8 @@ function parseOrderText(text) {
   for (const raw of text.split('\n')) {
     const line = norm(raw).trim();
     if (!line) continue;
-    if (/控え|補欠|ベンチ入り/.test(line)) break; // ここから下は控え選手
+    // 「控え」の見出しより下は控え選手。ただし表の上の方（見出し欄など）にある「控え」では止めない
+    if (/控え|補欠|ベンチ入り/.test(line)) { if (players.filter(p => p.name).length >= 5) break; continue; }
     if (/打順|背番号|氏名|選手名|監督|コーチ|主将|代表者|スコアラー|メンバー表|マネージャー|大会|回戦|球場|試合|責任者|記入/.test(line)) continue;
     if (/\d+\s*月\s*\d+\s*日|\d{4}\s*年/.test(line)) continue;
 
@@ -2554,7 +2570,12 @@ function parseOrderText(text) {
     let number = '';
     const nameParts = [];
     for (let idx = 0; idx < tokens.length; idx++) {
-      const t = tokens[idx];
+      let t = tokens[idx];
+      // 「中おおみなみ」のように守備の漢字とかなの名前がくっついて読まれたときは分ける
+      if (!position && !nameParts.length && t.length >= 3 && KANJI_POS[t[0]] && /[぀-ヿ]/.test(t[1])) {
+        position = KANJI_POS[t[0]];
+        t = t.slice(1);
+      }
       if (/^\d+$/.test(t)) {
         if (number) break; // 背番号まで読んだら、その行の残り（横に並んだ別の表など）は使わない
         const v = +t;
@@ -2580,7 +2601,9 @@ function parseOrderText(text) {
   const TEAM_RE = /少年|クラブ|ジュニア|ファイターズ|ズ$|団|野球|チーム|スポーツ|学童/;
   const teamName = teamCandidates.find(t => TEAM_RE.test(t)) || teamCandidates[0] || '';
   const rowFound = players.filter(p => p.name).length;
-  const bench = parseBench(text, norm, JP);
+  const noSpace = (n) => n.replace(/\s/g, '');
+  const rowNames = new Set(players.map(p => noSpace(p.name)).filter(Boolean));
+  let bench = parseBench(text, norm, JP).filter(b => !rowNames.has(noSpace(b.name)));
   if (rowFound >= 5) return { teamName, players, bench };
 
   // ---- 列ごとに読まれた場合（Googleレンズ等でよくある：打順の列 → 名前の列 → 背番号の列 の順に並ぶ） ----
@@ -2592,7 +2615,8 @@ function parseOrderText(text) {
   for (const raw of text.split('\n')) {
     const line = norm(raw).trim();
     if (!line) continue;
-    if (/控え|補欠|ベンチ入り|監督|コーチ|スコアラー|マネージャー|責任者/.test(line)) break; // ここから下は先発メンバーではない
+    if (/控え|補欠|ベンチ入り/.test(line)) { if (names.length >= 5) break; continue; } // ここから下は控え選手
+    if (/監督|コーチ|スコアラー|マネージャー|責任者|代表者/.test(line)) continue;
     if (/打順|背番号|氏名|選手名|メンバー表|大会|回戦|球場|試合|記入|守備/.test(line)) continue;
     if (/\d+\s*月\s*\d+\s*日|\d{4}\s*年/.test(line)) continue;
     if (/D\s*H|ＤＨ/i.test(line)) dhSeen = true;
@@ -2645,13 +2669,16 @@ function parseOrderText(text) {
   const out = Array.from({ length: 10 }, (_, i) => i < n
     ? { position: positions[i] || 0, name: names[i] || '', number: numbers[i] !== undefined ? String(numbers[i]).slice(0, 3) : '' }
     : { position: 0, name: '', number: '' });
+  const outNames = new Set(out.map(p => noSpace(p.name)).filter(Boolean));
+  bench = bench.filter(b => !outNames.has(noSpace(b.name)));
   return { teamName: team, players: out, bench };
 }
 
 // 「控え」より下の行から、控え選手（名前と背番号）を取り出す
 function parseBench(text, norm, JP) {
   const lines = text.split('\n').map(l => norm(l).trim());
-  const start = lines.findIndex(l => /控え|補欠|ベンチ入り/.test(l));
+  let start = -1;
+  lines.forEach((l, i) => { if (/控え|補欠|ベンチ入り/.test(l)) start = i; }); // いちばん下の「控え」の見出しから
   if (start < 0) return [];
   const entries = [];
   const looseNums = [];
@@ -2674,6 +2701,21 @@ function parseBench(text, norm, JP) {
   // 名前の列と背番号の列が別々に読まれたときは、順番に組み合わせる
   for (const en of entries) if (!en.number && looseNums.length) en.number = looseNums.shift();
   return entries.filter(en => { const n = en.name.replace(/\s/g, ''); return n.length >= 2 && n.length <= 10; }).slice(0, 15);
+}
+
+// どうしても表の形がわからないとき：名前らしい行を上から順に並べる
+function simpleNameList(text) {
+  const out = [];
+  for (const raw of String(text).split('\n')) {
+    const line = raw.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).trim();
+    if (/打順|背番号|氏名|選手|守備|監督|コーチ|控え|補欠|大会|回戦|球場|試合|メンバー|チーム|少年|クラブ|野球/.test(line)) continue;
+    const jp = (line.match(/[぀-ヿ㐀-鿿豈-﫿々〆ー]+/g) || []).join(' ');
+    const num = (line.match(/\d+/g) || []).pop() || '';
+    if (jp.replace(/\s/g, '').length >= 2 && jp.length <= 12) out.push({ position: 0, name: jp, number: num.slice(0, 3) });
+    if (out.length >= 10) break;
+  }
+  while (out.length < 10) out.push({ position: 0, name: '', number: '' });
+  return out;
 }
 
 const app = new App();
