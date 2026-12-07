@@ -2543,14 +2543,21 @@ function parseOrderText(text) {
     .replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
     .replace(/[①-⑨]/g, c => String(c.charCodeAt(0) - 0x245F))
     .replace(/(\d)[OoＯ〇]/g, '$10')
+    .replace(/[（(][぀-ゟ゠-ヿ\s・ー]+[)）]/g, ' ') // 読みがな（さいとう りょうへい）
+    .replace(/背番号|背\s*No\.?|No\.|＃|#/gi, ' ')
     .replace(/[|｜¦!！\[\]［］「」『』_＿—―─━]/g, ' ');
+  const POS_MARK = /(\d{1,2})\s*[（(]\s*([投捕一二三遊左中右指])\s*[)）]/; // 「6（遊）」のような守備の書き方
   const players = Array.from({ length: 10 }, () => ({ position: 0, name: '', number: '' }));
   const teamCandidates = [];
+  const rowBench = [];
   let nextSlot = 0;
+  let benchMode = false;
+  const filled = () => players.filter(p => p.name).length;
 
   for (const raw of text.split('\n')) {
-    const line = norm(raw).trim();
-    if (!line) continue;
+    let line = norm(raw).trim();
+    // 先発メンバーの後の空行より下は控え選手
+    if (!line) { if (filled() >= 9) benchMode = true; continue; }
     // 「控え」の見出しより下は控え選手。ただし表の上の方（見出し欄など）にある「控え」では止めない
     if (/控え|補欠|ベンチ入り/.test(line)) { if (players.filter(p => p.name).length >= 5) break; continue; }
     if (/打順|背番号|氏名|選手名|監督|コーチ|主将|代表者|スコアラー|メンバー表|マネージャー|大会|回戦|球場|試合|責任者|記入/.test(line)) continue;
@@ -2570,6 +2577,12 @@ function parseOrderText(text) {
 
     let order = null;
     let position = /D\s*H|ＤＨ/i.test(line) ? 10 : 0;
+    const pm = line.match(POS_MARK);
+    if (pm) {
+      position = KANJI_POS[pm[2]];
+      line = line.replace(POS_MARK, ' ');
+      tokens.splice(0, tokens.length, ...(line.match(new RegExp(`\\d+|[${JP}]+`, 'g')) || []));
+    }
     let number = '';
     const nameParts = [];
     for (let idx = 0; idx < tokens.length; idx++) {
@@ -2596,6 +2609,11 @@ function parseOrderText(text) {
     const name = (avg < 1.6 ? nameParts.join('') : nameParts.join(' ')).slice(0, 20);
     if (!name || name.replace(/\s/g, '').length < 2) continue;
 
+    // 控え：空行の後、または先発9人がそろった後の「打順も守備もない」行
+    if (benchMode || (filled() >= 9 && !order && !position)) {
+      rowBench.push({ name, number: number.slice(0, 3) });
+      continue;
+    }
     const slot = order ? order - 1 : nextSlot;
     if (slot > 9 || players[slot].name) continue;
     players[slot] = { position, name, number: number.slice(0, 3) };
@@ -2606,7 +2624,8 @@ function parseOrderText(text) {
   const rowFound = players.filter(p => p.name).length;
   const noSpace = (n) => n.replace(/\s/g, '');
   const rowNames = new Set(players.map(p => noSpace(p.name)).filter(Boolean));
-  let bench = parseBench(text, norm, JP).filter(b => !rowNames.has(noSpace(b.name)));
+  const extra = parseBench(text, norm, JP).filter(b => !rowBench.some(r => noSpace(r.name) === noSpace(b.name)));
+  let bench = [...rowBench, ...extra].filter(b => !rowNames.has(noSpace(b.name))).slice(0, 15);
   if (rowFound >= 5) return { teamName, players, bench };
 
   // ---- 列ごとに読まれた場合（Googleレンズ等でよくある：打順の列 → 名前の列 → 背番号の列 の順に並ぶ） ----
@@ -2710,8 +2729,9 @@ function parseBench(text, norm, JP) {
 function simpleNameList(text) {
   const out = [];
   for (const raw of String(text).split('\n')) {
-    const line = raw.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).trim();
-    if (/打順|背番号|氏名|選手|守備|監督|コーチ|控え|補欠|大会|回戦|球場|試合|メンバー|チーム|少年|クラブ|野球/.test(line)) continue;
+    const line = raw.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+      .replace(/[（(][぀-ゟ゠-ヿ\s・ー]+[)）]/g, ' ').replace(/背番号/g, ' ').trim();
+    if (/打順|氏名|選手|守備|監督|コーチ|控え|補欠|大会|回戦|球場|試合|メンバー|チーム|少年|クラブ|野球/.test(line)) continue;
     const jp = (line.match(/[぀-ヿ㐀-鿿豈-﫿々〆ー]+/g) || []).join(' ');
     const num = (line.match(/\d+/g) || []).pop() || '';
     if (jp.replace(/\s/g, '').length >= 2 && jp.length <= 12) out.push({ position: 0, name: jp, number: num.slice(0, 3) });
