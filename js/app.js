@@ -3,7 +3,7 @@
 // ===== 定数 =====
 const POS_SHORT = { 1: '投', 2: '捕', 3: '一', 4: '二', 5: '三', 6: '遊', 7: '左', 8: '中', 9: '右' };
 const POS_LONG = { 1: 'ピッチャー', 2: 'キャッチャー', 3: 'ファースト', 4: 'セカンド', 5: 'サード', 6: 'ショート', 7: 'レフト', 8: 'センター', 9: 'ライト' };
-const POS_NAME = { 1: '投手', 2: '捕手', 3: '一塁手', 4: '二塁手', 5: '三塁手', 6: '遊撃手', 7: '左翼手', 8: '中堅手', 9: '右翼手' };
+const POS_NAME = { 1: '投手', 2: '捕手', 3: '一塁手', 4: '二塁手', 5: '三塁手', 6: '遊撃手', 7: '左翼手', 8: '中堅手', 9: '右翼手', 10: '指名打者' };
 const BASE_NAME = ['一塁', '二塁', '三塁', 'ホーム'];
 
 const HIT_TYPES = ['single', 'bunthit', 'double', 'triple', 'homerun'];
@@ -151,7 +151,7 @@ class GameEngine {
 
   currentPitcher() {
     const side = this.defSide;
-    const p = this.lineup(side).find(x => +x.position === 1);
+    const p = this.lineup(side).find(x => +x.position === 1) || (this.team(side).pitcher?.name ? this.team(side).pitcher : null);
     const name = p && p.name ? p.name : `${this.team(side).name}の投手`;
     const number = p ? p.number : '';
     return { key: `${side}|${number}|${name}`, name, number, side };
@@ -165,7 +165,8 @@ class GameEngine {
   pushHistory() {
     this.history.push(JSON.stringify({
       s: this.s, n: this.plays.length, innings: this.game.innings,
-      lineups: { away: this.lineup('away'), home: this.lineup('home') }
+      lineups: { away: this.lineup('away'), home: this.lineup('home') },
+      pitchers: { away: this.team('away').pitcher || null, home: this.team('home').pitcher || null }
     }));
     if (this.history.length > HISTORY_LIMIT) this.history.shift();
   }
@@ -180,6 +181,7 @@ class GameEngine {
     if (h.innings) this.game.innings = h.innings;
     this.game.awayTeam.players = h.lineups.away;
     this.game.homeTeam.players = h.lineups.home;
+    if (h.pitchers) { this.game.awayTeam.pitcher = h.pitchers.away; this.game.homeTeam.pitcher = h.pitchers.home; }
     this.save();
     return { play: undonePlay };
   }
@@ -450,9 +452,10 @@ class GameEngine {
     this.save();
   }
 
-  updateLineup(side, players) {
+  updateLineup(side, players, pitcher) {
     this.pushHistory();
     this.game[side + 'Team'].players = players;
+    this.game[side + 'Team'].pitcher = pitcher || null;
     this.save();
   }
 
@@ -690,7 +693,22 @@ function pitcherModel(e, side) {
 
 // ===== 早稲田式スコアブックのページを描く =====
 const SB = { cell: 80, strip: 13, orderW: 26, posW: 28, statW: 32, headH: 24, footH: 22 };
-const PITCH_SYM = { B: ['●', '#2e7d32'], S: ['×', '#c62828'], F: ['△', '#555'] };
+// 投球の記号：ボール「-」 ストライク「〇」 ファウル「✓」（小さくても見えるよう線で描く）
+const PITCH_COLOR = { B: '#2e7d32', S: '#c62828', F: '#555' };
+function drawPitchMark(ctx, k, cx, cy, size) {
+  const r = size * 0.38;
+  ctx.strokeStyle = PITCH_COLOR[k] || '#555';
+  ctx.lineWidth = 1.3;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  if (k === 'B') { ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy); }
+  else if (k === 'S') ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  else if (k === 'F') { ctx.moveTo(cx - r, cy); ctx.lineTo(cx - r * 0.25, cy + r * 0.75); ctx.lineTo(cx + r, cy - r * 0.85); }
+  ctx.stroke();
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'miter';
+}
 const ROMAN = ['', 'Ⅰ', 'Ⅱ', 'Ⅲ'];
 const SB_STATS = [['打数', 'ab'], ['得点', 'r'], ['安打', 'h'], ['打点', 'rbi'], ['三振', 'k'], ['四死', 'bb'], ['盗塁', 'sb']];
 
@@ -778,12 +796,7 @@ function drawPACell(ctx, x, y, e, c, isLastOfHalf) {
   const step = Math.min(10, (S - 6) / Math.max(1, seq.length));
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  seq.forEach((k, i) => {
-    const [sym, color] = PITCH_SYM[k] || ['?', '#555'];
-    ctx.font = imgFont(Math.min(9, step), false);
-    ctx.fillStyle = color;
-    ctx.fillText(sym, x + SB.strip / 2 + 0.5, y + 4 + step * i + step / 2);
-  });
+  seq.forEach((k, i) => drawPitchMark(ctx, k, x + SB.strip / 2 + 0.5, y + 4 + step * i + step / 2, Math.min(10, step)));
 
   const ax = x + SB.strip;
   const aw = S - SB.strip;
@@ -930,7 +943,7 @@ function buildScorebookCanvas(e, side) {
   const pitch = autosize(m, pitcherModel(e, side));
   const P = 18;
   const legend = [
-    '投球（各マス左の列）：●ボール　×ストライク　△ファウル',
+    '投球（各マス左の列）：－ボール　〇ストライク　✓ファウル',
     'マス：太線＝進んだ塁（青はヒット）　中央の◆＝得点　Ⅰ〜Ⅲ＝何個目のアウトか　ℓ＝残塁　//＝この打者でチェンジ',
     '右下の数字＝打球を処理した守備位置（1投 2捕 3一 4二 5三 6遊 7左 8中 9右）　6-3⌣＝ゴロ　8⌒＝フライ　1‾＝ライナー',
     '(4)＝4番打者のときに進塁　S＝盗塁　CS＝盗塁死　WP＝暴投など　PO＝けん制死　K＝三振　B＝四球　DB＝死球　E＝失策　FC＝野選　犠＝犠打・犠飛　バ＝バントヒット'
@@ -1005,7 +1018,7 @@ function buildScorebookCanvas(e, side) {
       ctx.textAlign = 'center';
       ctx.font = imgFont(13, true);
       ctx.fillStyle = '#1a5c2e';
-      ctx.fillText(en.position ? String(en.position) : '', gx + SB.orderW + SB.posW / 2, ly);
+      ctx.fillText(en.position ? (en.position === 10 ? 'DH' : String(en.position)) : '', gx + SB.orderW + SB.posW / 2, ly);
       ctx.textAlign = 'left';
       ctx.fillStyle = j < ens.length - 1 ? '#777' : '#1a1a1a';
       ctx.font = imgFont(13, true);
@@ -1314,7 +1327,14 @@ class App {
     $('btn-ocr-rotate').addEventListener('click', () => this.rotateOcr());
     $('btn-ocr-whole').addEventListener('click', () => { this.ocr.rect = null; this.drawCrop(); });
     $('btn-ocr-start').addEventListener('click', () => this.runOCR());
-    $('btn-ocr-recrop').addEventListener('click', () => { this.ocrStep('crop'); requestAnimationFrame(() => this.drawCrop()); });
+    $('btn-ocr-recrop').addEventListener('click', () => {
+      if (this.ocrMode === 'hand') { this.ocrStep('hand'); return; }
+      this.ocrStep('crop');
+      requestAnimationFrame(() => this.drawCrop());
+    });
+    $('btn-ocr-hand').addEventListener('click', () => { $('hand-text').value = ''; $('hand-error').classList.add('hidden'); this.ocrStep('hand'); });
+    $('btn-hand-clipboard').addEventListener('click', () => this.handFromClipboard());
+    $('btn-hand-parse').addEventListener('click', () => this.handParse($('hand-text').value));
     $('btn-ocr-apply').addEventListener('click', () => this.applyOCR());
     this.bindCrop();
     document.querySelectorAll('.team-pick').forEach(sel => sel.addEventListener('change', () => this.pickTeam(sel)));
@@ -1362,19 +1382,21 @@ class App {
     $('input-pitch-limit').value = '70';
     this.fillPlayerTable($('table-away'), []);
     this.fillPlayerTable($('table-home'), []);
+    this.fillExtraPitcher('ep-away', null);
+    this.fillExtraPitcher('ep-home', null);
     this.renderTeamPicks();
   }
 
-  fillPlayerTable(table, players, rows = 9) {
+  fillPlayerTable(table, players, rows = 10) {
     const opts = (sel) => '<option value="">--</option>' +
-      Object.entries(POS_NAME).map(([k, v]) => `<option value="${k}" ${+k === +sel ? 'selected' : ''}>${k} ${v.replace('手', '')}</option>`).join('');
+      Object.entries(POS_NAME).map(([k, v]) => `<option value="${k}" ${+k === +sel ? 'selected' : ''}>${+k === 10 ? 'DH' : `${k} ${v.replace('手', '')}`}</option>`).join('');
     let html = '';
     for (let i = 0; i < Math.max(rows, players.length); i++) {
       const p = players[i] || {};
-      html += `<tr>
+      html += `<tr class="${i >= 9 ? 'extra-row' : ''}">
         <td>${i + 1}</td>
         <td><select data-field="position">${opts(p.position)}</select></td>
-        <td><input type="text" data-field="name" value="${esc(p.name)}" placeholder="選手名"></td>
+        <td><input type="text" data-field="name" value="${esc(p.name)}" placeholder="${i >= 9 ? '10人目（DH・10人打ちのとき）' : '選手名'}"></td>
         <td><input type="text" inputmode="numeric" data-field="number" value="${esc(p.number)}" placeholder="#"></td>
       </tr>`;
     }
@@ -1382,22 +1404,41 @@ class App {
   }
 
   readPlayerTable(table) {
-    return [...table.querySelectorAll('tbody tr')].map(tr => ({
+    const list = [...table.querySelectorAll('tbody tr')].map(tr => ({
       position: +tr.querySelector('[data-field="position"]').value || 0,
       name: tr.querySelector('[data-field="name"]').value.trim(),
       number: tr.querySelector('[data-field="number"]').value.trim()
     }));
+    // 10番目が空なら9人で試合をする
+    while (list.length > 9 && !list[list.length - 1].name && !list[list.length - 1].number && !list[list.length - 1].position) list.pop();
+    return list;
+  }
+
+  // 打順に入らない投手（DH制のとき）
+  readExtraPitcher(id) {
+    const box = $(id);
+    const name = box.querySelector('[data-ep="name"]').value.trim();
+    const number = box.querySelector('[data-ep="number"]').value.trim();
+    return name || number ? { name: name || '投手', number, position: 1 } : null;
+  }
+
+  fillExtraPitcher(id, p) {
+    const box = $(id);
+    box.querySelector('[data-ep="name"]').value = p?.name || '';
+    box.querySelector('[data-ep="number"]').value = p?.number || '';
   }
 
   startGame() {
     const away = this.readPlayerTable($('table-away'));
     const home = this.readPlayerTable($('table-home'));
+    const epAway = this.readExtraPitcher('ep-away');
+    const epHome = this.readExtraPitcher('ep-home');
     const warnings = [];
-    for (const [label, list] of [['先攻', away], ['後攻', home]]) {
+    for (const [label, list, ep] of [['先攻', away, epAway], ['後攻', home, epHome]]) {
       const pos = list.map(p => p.position).filter(Boolean);
       const dup = [...new Set(pos.filter((p, i) => pos.indexOf(p) !== i))];
       if (dup.length) warnings.push(`${label}：守備位置「${dup.map(d => POS_NAME[d]).join('・')}」が重複しています`);
-      if (!pos.includes(1)) warnings.push(`${label}：投手（1）がいません（投球数が数えられません）`);
+      if (!pos.includes(1) && !ep) warnings.push(`${label}：投手（1）がいません（投球数が数えられません）`);
     }
     if (warnings.length && !confirm(warnings.join('\n') + '\n\nこのまま試合を始めますか？')) return;
 
@@ -1407,8 +1448,8 @@ class App {
       tournament: $('input-tournament').value.trim(),
       innings: +$('input-innings').value || 6,
       pitchLimit: +$('input-pitch-limit').value,
-      awayTeam: { name: $('input-away-team').value.trim() || '先攻チーム', players: away },
-      homeTeam: { name: $('input-home-team').value.trim() || '後攻チーム', players: home },
+      awayTeam: { name: $('input-away-team').value.trim() || '先攻チーム', players: away, pitcher: epAway },
+      homeTeam: { name: $('input-home-team').value.trim() || '後攻チーム', players: home, pitcher: epHome },
       status: 'playing',
       createdAt: Date.now()
     };
@@ -1669,11 +1710,20 @@ class App {
       b.classList.toggle('active', b.dataset.side === side);
     });
     this.fillPlayerTable($('sub-table'), e.lineup(side), e.lineup(side).length);
+    this.fillExtraPitcher('ep-sub', e.team(side).pitcher);
+    $('ep-sub').open = !!e.team(side).pitcher;
     this.openModal('modal-sub');
   }
 
   saveSub() {
-    this.engine.updateLineup(this.subSide, this.readPlayerTable($('sub-table')));
+    // 打順の人数は試合の途中で変えない（空欄の行も残す）
+    const n = this.engine.lineup(this.subSide).length;
+    const rows = [...$('sub-table').querySelectorAll('tbody tr')].slice(0, n).map(tr => ({
+      position: +tr.querySelector('[data-field="position"]').value || 0,
+      name: tr.querySelector('[data-field="name"]').value.trim(),
+      number: tr.querySelector('[data-field="number"]').value.trim()
+    }));
+    this.engine.updateLineup(this.subSide, rows, this.readExtraPitcher('ep-sub'));
     this.closeModal('modal-sub');
     this.renderGame();
     this.toast('選手を変更しました');
@@ -1971,7 +2021,7 @@ class App {
 
   // ===== オーダー表の読み取り（Tesseract.js：無料・端末内で処理） =====
   ocrStep(name) {
-    ['upload', 'crop', 'processing', 'result'].forEach(s => $(`ocr-step-${s}`).classList.toggle('hidden', s !== name));
+    ['upload', 'hand', 'crop', 'processing', 'result'].forEach(s => $(`ocr-step-${s}`).classList.toggle('hidden', s !== name));
   }
 
   openOCR(side) {
@@ -2153,21 +2203,51 @@ class App {
     }
   }
 
-  showOcrResult(parsed, text) {
+  // 手書き：Googleレンズなどでコピーした文字から選手を取り出す
+  async handFromClipboard() {
+    let text = '';
+    try { text = await navigator.clipboard.readText(); } catch {
+      this.handError('コピーした文字を読み取れませんでした。下の欄を長押しして「ペースト」し、「貼り付けた文字を読み込む」を押してください。');
+      $('hand-text').focus();
+      return;
+    }
+    $('hand-text').value = text;
+    this.handParse(text);
+  }
+
+  handError(msg) {
+    $('hand-error').textContent = msg;
+    $('hand-error').classList.remove('hidden');
+  }
+
+  handParse(text) {
+    $('hand-error').classList.add('hidden');
+    if (!String(text || '').trim()) { this.handError('文字がありません。Googleレンズで「コピー」してから押してください。'); return; }
+    const parsed = parseOrderText(text);
+    if (!parsed.players.some(p => p.name)) { this.handError('選手の名前が見つかりませんでした。オーダー表の部分の文字をコピーしてください。'); return; }
+    this.showOcrResult(parsed, text, 'hand');
+  }
+
+  showOcrResult(parsed, text, mode = 'photo') {
+    this.ocrMode = mode;
     const o = this.ocr;
-    const r = o.rect || { x: 0, y: 0, w: o.src.width, h: o.src.height };
-    const c = document.createElement('canvas');
-    const k = Math.min(1, 1400 / r.w);
-    c.width = Math.round(r.w * k);
-    c.height = Math.round(r.h * k);
-    c.getContext('2d').drawImage(o.src, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
-    $('ocr-image').src = c.toDataURL('image/jpeg', 0.85);
+    $('ocr-image').parentElement.classList.toggle('hidden', mode === 'hand');
+    $('btn-ocr-recrop').textContent = mode === 'hand' ? '↺ 文字を貼り付け直す' : '↺ 範囲を選び直して読み直す';
+    if (mode !== 'hand') {
+      const r = o.rect || { x: 0, y: 0, w: o.src.width, h: o.src.height };
+      const c = document.createElement('canvas');
+      const k = Math.min(1, 1400 / r.w);
+      c.width = Math.round(r.w * k);
+      c.height = Math.round(r.h * k);
+      c.getContext('2d').drawImage(o.src, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
+      $('ocr-image').src = c.toDataURL('image/jpeg', 0.85);
+    }
     $('ocr-team-name').value = parsed.teamName || $(this.ocrSide === 'away' ? 'input-away-team' : 'input-home-team').value;
     this.fillPlayerTable($('ocr-table'), parsed.players);
     $('ocr-raw-text').textContent = text;
     this.ocrStep('result');
     const found = parsed.players.filter(p => p.name).length;
-    this.toast(found >= 5 ? `${found}人分を読み取りました<small>写真と見比べて確認してください</small>`
+    this.toast(found >= 5 ? `${found}人分を読み取りました<small>${mode === 'hand' ? 'オーダー表と見比べて確認してください' : '写真と見比べて確認してください'}</small>`
       : found ? `${found}人分だけ読み取れました<small>範囲を選び直すか、手で直してください</small>`
         : 'うまく読み取れませんでした<small>範囲を選び直すか、手で入力してください</small>', 2600);
   }
@@ -2296,14 +2376,14 @@ function prepareOcrImage(src, rect, mode) {
 // ===== オーダー表の文字列 → 選手リスト =====
 // 一般的なメンバー表の並び（打順・守備・氏名・背番号）を想定。崩れていても拾えるものは拾う
 function parseOrderText(text) {
-  const KANJI_POS = { '投': 1, '捕': 2, '一': 3, '二': 4, '三': 5, '遊': 6, '左': 7, '中': 8, '右': 9 };
+  const KANJI_POS = { '投': 1, '捕': 2, '一': 3, '二': 4, '三': 5, '遊': 6, '左': 7, '中': 8, '右': 9, '指': 10 };
   const JP = '぀-ヿ㐀-鿿豈-﫿々〆ー';
   const norm = (s) => s
     .replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
     .replace(/[①-⑨]/g, c => String(c.charCodeAt(0) - 0x245F))
     .replace(/(\d)[OoＯ〇]/g, '$10')
     .replace(/[|｜¦!！\[\]［］「」『』_＿—―─━]/g, ' ');
-  const players = Array.from({ length: 9 }, () => ({ position: 0, name: '', number: '' }));
+  const players = Array.from({ length: 10 }, () => ({ position: 0, name: '', number: '' }));
   const teamCandidates = [];
   let nextSlot = 0;
 
@@ -2326,7 +2406,7 @@ function parseOrderText(text) {
     }
 
     let order = null;
-    let position = 0;
+    let position = /D\s*H|ＤＨ/i.test(line) ? 10 : 0;
     let number = '';
     const nameParts = [];
     for (let idx = 0; idx < tokens.length; idx++) {
@@ -2334,7 +2414,7 @@ function parseOrderText(text) {
       if (/^\d+$/.test(t)) {
         if (number) break; // 背番号まで読んだら、その行の残り（横に並んだ別の表など）は使わない
         const v = +t;
-        if (idx === 0 && v >= 1 && v <= 9) order = v;
+        if (idx === 0 && v >= 1 && v <= 10) order = v;
         else if (!nameParts.length && !position && v >= 1 && v <= 9) position = v;
         else if (nameParts.length) number = t;
       } else if (t.length === 1 && KANJI_POS[t] && !position && !nameParts.length && (tokens[idx + 1] || '').length >= 2) {
@@ -2349,12 +2429,78 @@ function parseOrderText(text) {
     if (!name || name.replace(/\s/g, '').length < 2) continue;
 
     const slot = order ? order - 1 : nextSlot;
-    if (slot > 8 || players[slot].name) continue;
+    if (slot > 9 || players[slot].name) continue;
     players[slot] = { position, name, number: number.slice(0, 3) };
     nextSlot = slot + 1;
   }
-  const teamName = teamCandidates.find(t => /少年|クラブ|ジュニア|ファイターズ|ズ$|団|野球|チーム|スポーツ/.test(t)) || teamCandidates[0] || '';
-  return { teamName, players };
+  const TEAM_RE = /少年|クラブ|ジュニア|ファイターズ|ズ$|団|野球|チーム|スポーツ|学童/;
+  const teamName = teamCandidates.find(t => TEAM_RE.test(t)) || teamCandidates[0] || '';
+  const rowFound = players.filter(p => p.name).length;
+  if (rowFound >= 5) return { teamName, players };
+
+  // ---- 列ごとに読まれた場合（Googleレンズ等でよくある：打順の列 → 名前の列 → 背番号の列 の順に並ぶ） ----
+  const colTeam = teamCandidates.find(t => TEAM_RE.test(t)) || '';
+  const names = [];
+  const nums = [];
+  const kanjiPos = [];
+  let dhSeen = false;
+  for (const raw of text.split('\n')) {
+    const line = norm(raw).trim();
+    if (!line) continue;
+    if (/控え|補欠|監督|コーチ|スコアラー|マネージャー|責任者/.test(line)) break; // ここから下は先発メンバーではない
+    if (/打順|背番号|氏名|選手名|メンバー表|大会|回戦|球場|試合|記入|守備/.test(line)) continue;
+    if (/\d+\s*月\s*\d+\s*日|\d{4}\s*年/.test(line)) continue;
+    if (/D\s*H|ＤＨ/i.test(line)) dhSeen = true;
+    const lineNames = [];
+    for (const t of line.match(new RegExp(`\\d+|[${JP}]+`, 'g')) || []) {
+      if (/^\d+$/.test(t)) nums.push(+t);
+      else if (t.length === 1 && KANJI_POS[t]) kanjiPos.push(KANJI_POS[t]);
+      else if (!TEAM_RE.test(t) && t !== colTeam) lineNames.push(t);
+    }
+    // 「大南 康三郎」のように1行に姓と名があれば1人分。長い行は名前が横に並んでいるとみなす
+    const joined = lineNames.join('');
+    if (lineNames.length && lineNames.length <= 3 && joined.length >= 2 && joined.length <= 10) {
+      const avg = joined.length / lineNames.length;
+      names.push(avg < 1.6 ? joined : lineNames.join(' '));
+    } else {
+      lineNames.filter(t => t.length >= 2 && t.length <= 10).forEach(t => names.push(t));
+    }
+  }
+  if (names.length <= rowFound) return { teamName, players };
+
+  // 打順の並び（1,2,3,…）を探して取り除く
+  // 10人目はDHの表示があるときか、名前が11以上（チーム名を含む）のときだけ
+  const teamExtra = colTeam ? 0 : 1;
+  let n = Math.min(names.length, 9);
+  if (names.length >= 10 + teamExtra && (dhSeen || names.length >= 11)) n = 10;
+  let rest = nums;
+  for (let i = 0; i < nums.length; i++) {
+    if (nums[i] !== 1) continue;
+    let k = 0;
+    while (nums[i + k] === k + 1 && k < n) k++;
+    if (k >= 5) {
+      rest = [...nums.slice(0, i), ...nums.slice(i + k)];
+      break;
+    }
+  }
+  // チーム名らしい言葉がなく、名前が1つ多いときは、先頭をチーム名とみなす
+  let team = colTeam;
+  if (!team && names.length > n && names.length <= n + 2) team = names.shift();
+
+  // 残りの数字：守備位置（1〜9の重ならない並び）と背番号
+  let positions = kanjiPos.length >= n ? kanjiPos.slice(0, n) : [];
+  let numbers = [];
+  const looksLikePositions = (arr) => arr.length === n && arr.every(v => v >= 1 && v <= 10) && new Set(arr).size === arr.length;
+  if (!positions.length && looksLikePositions(rest.slice(0, n))) {
+    positions = rest.slice(0, n);
+    numbers = rest.slice(n, n * 2);
+  } else {
+    numbers = rest.slice(0, n);
+  }
+  const out = Array.from({ length: 10 }, (_, i) => i < n
+    ? { position: positions[i] || 0, name: names[i] || '', number: numbers[i] !== undefined ? String(numbers[i]).slice(0, 3) : '' }
+    : { position: 0, name: '', number: '' });
+  return { teamName: team, players: out };
 }
 
 const app = new App();

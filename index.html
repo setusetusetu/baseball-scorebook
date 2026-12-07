@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#1a5c2e">
   <title>野球スコアブック</title>
-  <link rel="stylesheet" href="css/styles.css?v=5">
+  <link rel="stylesheet" href="css/styles.css?v=6">
 </head>
 <body>
   <!-- ========== ホーム ========== -->
@@ -98,6 +98,10 @@
           <thead><tr><th>打順</th><th>守備</th><th>選手名</th><th>背番号</th></tr></thead>
           <tbody></tbody>
         </table>
+        <details class="ep-box" id="ep-away">
+          <summary>DH制で、投手が打順に入っていないとき</summary>
+          <div class="ep-row"><input type="text" data-ep="name" placeholder="投手の名前"><input type="text" inputmode="numeric" data-ep="number" placeholder="#"></div>
+        </details>
       </section>
 
       <section class="card" data-team-card="home">
@@ -114,6 +118,10 @@
           <thead><tr><th>打順</th><th>守備</th><th>選手名</th><th>背番号</th></tr></thead>
           <tbody></tbody>
         </table>
+        <details class="ep-box" id="ep-home">
+          <summary>DH制で、投手が打順に入っていないとき</summary>
+          <div class="ep-row"><input type="text" data-ep="name" placeholder="投手の名前"><input type="text" inputmode="numeric" data-ep="number" placeholder="#"></div>
+        </details>
       </section>
 
       <p class="hint">選手名が空欄の打順は「1番打者」のように表示されます。</p>
@@ -266,12 +274,29 @@
     <div class="modal-content">
       <h3>オーダー表を読み取る</h3>
       <div id="ocr-step-upload">
-        <p class="modal-desc">1チーム分のオーダー表を、明るい場所で真上からまっすぐ、<b>表が画面いっぱいになるように</b>撮影してください。読み取り後に必ず確認・修正できます。</p>
-        <label class="btn btn-primary btn-block btn-file">
-          📷 撮影 / 写真を選ぶ
+        <button class="btn btn-primary btn-block ocr-choice" id="btn-ocr-hand">
+          ✍ 手書きのオーダー表<small>スマホの無料の文字認識（Googleレンズなど）で読んで、貼り付けます</small>
+        </button>
+        <label class="btn btn-secondary btn-block btn-file ocr-choice">
+          🖨 印刷したオーダー表（写真を選ぶ）<small>このアプリの中で読み取ります。手書きは読めません</small>
           <input type="file" accept="image/*" id="input-ocr-file" hidden>
         </label>
-        <p class="hint">※ 印刷・パソコンで作った表向けです。<b>手書きの文字はほとんど読み取れません</b>。手書きの場合は手で入力し、次回からは「📋 保存したチーム」で呼び出すと楽です。</p>
+      </div>
+      <div id="ocr-step-hand" class="hidden">
+        <p class="modal-desc">スマホで使える<b>無料の「Googleレンズ」</b>は手書きの文字も読めます。読んだ文字をコピーして、ここに貼り付けてください。</p>
+        <ol class="hand-steps">
+          <li><b>Googleレンズを開く</b>
+            <br><small>Android：Googleアプリ（検索バー）の📷マーク、またはカメラアプリの「レンズ」<br>iPhone：「Google」アプリ（無料）の検索バーの📷マーク</small></li>
+          <li>オーダー表を<b>1チーム分だけ</b>写して撮影（または撮った写真を選ぶ）</li>
+          <li>下の<b>「テキスト」</b>→<b>「すべて選択」</b>→<b>「コピー」</b></li>
+          <li>このアプリに戻って、下のボタンを押す</li>
+        </ol>
+        <button class="btn btn-primary btn-block" id="btn-hand-clipboard">📋 コピーした文字を読み込む</button>
+        <p class="form-error hidden" id="hand-error"></p>
+        <p class="share-sub">うまくいかないときは、ここを長押しして「ペースト」</p>
+        <textarea id="hand-text" class="import-text" rows="4" placeholder="Googleレンズでコピーした文字を貼り付け"></textarea>
+        <button class="btn btn-secondary" id="btn-hand-parse">貼り付けた文字を読み込む</button>
+        <p class="hint">iPhoneのカメラ・写真アプリの「テキスト認識表示」でも同じようにコピーできます（手書きはGoogleレンズの方がよく読めます）。</p>
       </div>
       <div id="ocr-step-crop" class="hidden">
         <p class="modal-desc"><b>読み取る所を指でなぞって四角で囲んでください。</b>打順・守備・名前・背番号の並んだ部分（1チーム分）だけを囲むと、よく読み取れます。</p>
@@ -355,6 +380,10 @@
         <thead><tr><th>打順</th><th>守備</th><th>選手名</th><th>背番号</th></tr></thead>
         <tbody></tbody>
       </table>
+      <details class="ep-box" id="ep-sub">
+        <summary>DH制で、投手が打順に入っていないとき</summary>
+        <div class="ep-row"><input type="text" data-ep="name" placeholder="投手の名前"><input type="text" inputmode="numeric" data-ep="number" placeholder="#"></div>
+      </details>
       <button class="btn btn-primary btn-block" id="btn-sub-save">保存</button>
       <button class="btn btn-cancel" data-close="modal-sub">キャンセル</button>
     </div>
@@ -448,6 +477,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="js/app.js?v=5"></script>
+  <script src="js/app.js?v=6"></script>
 </body>
 </html>

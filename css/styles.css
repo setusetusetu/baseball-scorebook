@@ -501,3 +501,16 @@ button { font-family: inherit; cursor: pointer; }
 .ocr-image { max-height: 34vh; touch-action: pinch-zoom; }
 .team-pick { width: 100%; margin-bottom: 10px; padding: 9px; border: 1px solid var(--border); border-radius: 8px; background: #f6faf6; font-size: 15px; color: var(--green); font-weight: 700; }
 .team-pick:disabled { color: var(--muted); font-weight: 500; }
+
+/* ===== v6：手書き読み取り・10人目・打順外の投手 ===== */
+.ocr-choice { display: block; text-align: left; padding: 14px 16px; line-height: 1.4; }
+.ocr-choice small { display: block; font-size: 12px; font-weight: 500; opacity: 0.85; margin-top: 3px; }
+.hand-steps { margin: 10px 0 12px 20px; font-size: 14px; line-height: 1.6; }
+.hand-steps li { margin-bottom: 6px; }
+.hand-steps small { color: var(--muted); font-size: 12px; }
+.player-table tr.extra-row td { background: #f7f7f0; }
+.player-table tr.extra-row input::placeholder { font-size: 12px; }
+.ep-box { margin-top: 10px; font-size: 13px; color: var(--muted); }
+.ep-box summary { cursor: pointer; padding: 4px 0; }
+.ep-row { display: grid; grid-template-columns: 1fr 70px; gap: 8px; margin-top: 6px; }
+.ep-row input { border: 1px solid var(--border); border-radius: 8px; padding: 9px; font-size: 16px; }
