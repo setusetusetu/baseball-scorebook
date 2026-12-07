@@ -1,0 +1,532 @@
+:root {
+  --green: #1a5c2e;
+  --green-light: #2d8a4e;
+  --green-dark: #0e3d1c;
+  --bg: #f4f4ee;
+  --card: #ffffff;
+  --text: #1a1a1a;
+  --muted: #5f6368;
+  --border: #dcdcd2;
+  --color-diamond: #5a8a3c;
+  --base-empty: #ffffff;
+  --base-on: #ff6b1a;
+  --hit: #1565c0;
+  --out: #c62828;
+  --other: #c25e00;
+  --run: #6a1b9a;
+  --danger: #c62828;
+  --radius: 12px;
+  --shadow: 0 1px 4px rgba(0,0,0,0.12);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', Meiryo, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100dvh;
+  -webkit-tap-highlight-color: transparent;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+button { font-family: inherit; cursor: pointer; }
+
+.screen { display: none; min-height: 100dvh; flex-direction: column; max-width: 560px; margin: 0 auto; }
+.screen.active { display: flex; }
+.hidden { display: none !important; }
+.center { text-align: center; }
+.hint { font-size: 13px; color: var(--muted); margin: 8px 2px; }
+
+.card {
+  background: var(--card);
+  border-radius: var(--radius);
+  padding: 14px;
+  margin: 10px;
+  box-shadow: var(--shadow);
+}
+.card h3 { font-size: 16px; color: var(--green); margin-bottom: 10px; }
+
+/* ===== ヘッダー ===== */
+.app-header {
+  background: linear-gradient(135deg, var(--green), var(--green-light));
+  color: #fff;
+  padding: 36px 20px 26px;
+  text-align: center;
+}
+.app-header h1 { font-size: 24px; }
+.app-header .subtitle { font-size: 13px; opacity: 0.9; margin-top: 4px; }
+
+.screen-header, .game-header {
+  background: var(--green);
+  color: #fff;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  position: sticky;
+  top: 0;
+  z-index: 50;
+}
+.screen-header h2 { font-size: 16px; }
+.game-header { justify-content: space-between; }
+.game-header-info { font-size: 17px; font-weight: bold; }
+.btn-back, .btn-menu { background: none; border: none; color: #fff; font-size: 15px; padding: 6px 8px; }
+.btn-menu { font-size: 24px; line-height: 1; }
+
+/* ===== ボタン ===== */
+.btn {
+  border: none;
+  border-radius: var(--radius);
+  padding: 12px 18px;
+  font-size: 15px;
+  font-weight: 700;
+  transition: transform 0.1s, background 0.15s;
+}
+.btn:active { transform: scale(0.97); }
+.btn-primary { background: var(--green); color: #fff; }
+.btn-primary:active { background: var(--green-dark); }
+.btn-secondary { background: #e8f0e8; color: var(--green); width: 100%; margin-top: 12px; }
+.btn-large { width: 100%; padding: 16px; font-size: 18px; }
+.btn-block { width: 100%; margin-top: 12px; }
+.btn-sm { padding: 8px 12px; font-size: 13px; border-radius: 8px; }
+.btn-ocr { background: var(--green-light); color: #fff; }
+.btn-cancel { background: #ececec; color: var(--text); width: 100%; margin-top: 10px; }
+.btn-menu-item { width: 100%; background: var(--bg); color: var(--text); margin-bottom: 8px; text-align: left; }
+.btn-menu-item.danger { color: var(--danger); }
+.btn-file { display: block; text-align: center; }
+.btn-undo {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+/* ===== ホーム ===== */
+.home-content { padding: 16px; }
+.guide-card {
+  background: var(--card);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  margin-top: 16px;
+  box-shadow: var(--shadow);
+  font-size: 14px;
+}
+.guide-card summary { font-weight: 700; color: var(--green); }
+.guide-card ol { margin: 10px 0 0 20px; line-height: 1.7; }
+.saved-games { margin-top: 20px; }
+.saved-games h2 { font-size: 15px; color: var(--muted); margin-bottom: 10px; }
+.game-list { display: flex; flex-direction: column; gap: 8px; }
+.empty { color: var(--muted); text-align: center; padding: 20px; font-size: 14px; }
+.game-card {
+  background: var(--card);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  box-shadow: var(--shadow);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.game-card-info { flex: 1; min-width: 0; }
+.game-card-info h3 { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.game-card-info p { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.game-card-score { font-size: 20px; font-weight: bold; color: var(--green); white-space: nowrap; }
+.game-card-delete { background: none; border: none; color: var(--muted); font-size: 20px; padding: 4px 6px; }
+.badge { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 4px; background: #fff3cd; color: #7a5b00; margin-left: 4px; }
+.badge.done { background: #e0e0e0; color: #444; }
+
+/* ===== 設定 ===== */
+.setup-content { padding: 0 0 20px; }
+.setup-content > .btn-large, .setup-content > .hint { margin-left: 10px; margin-right: 10px; width: calc(100% - 20px); }
+.team-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.team-header h3 { margin-bottom: 0; }
+.form-group { margin-bottom: 12px; }
+.form-group label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.form-group input, .form-group select {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 16px;
+  font-family: inherit;
+  background: #fff;
+}
+.form-group input:focus, .form-group select:focus { outline: 2px solid var(--green-light); border-color: transparent; }
+.form-row { display: flex; gap: 10px; }
+.form-row .form-group { flex: 1; min-width: 0; }
+.form-error { color: var(--danger); font-size: 14px; font-weight: 700; margin-top: 8px; }
+
+/* ===== 選手表 ===== */
+.player-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.player-table th {
+  background: var(--green);
+  color: #fff;
+  padding: 6px 2px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.player-table th:nth-child(1) { width: 34px; }
+.player-table th:nth-child(2) { width: 78px; }
+.player-table th:nth-child(4) { width: 58px; }
+.player-table td { padding: 3px 2px; border-bottom: 1px solid var(--border); text-align: center; font-size: 14px; }
+.player-table input, .player-table select {
+  width: 100%;
+  padding: 7px 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 16px;
+  font-family: inherit;
+  background: #fff;
+}
+.player-table select { padding: 7px 0; font-size: 14px; }
+.player-table input[data-field="number"] { text-align: center; }
+
+/* ===== スコアボード ===== */
+.scoreboard-wrap { overflow-x: auto; padding: 8px; background: #233d2a; }
+.scoreboard { width: 100%; border-collapse: collapse; font-size: 14px; color: #fff; }
+.scoreboard th, .scoreboard td { padding: 4px 3px; text-align: center; min-width: 24px; border: 1px solid #3c5c44; }
+.scoreboard th { font-size: 11px; color: #c8e6c9; font-weight: 600; }
+.scoreboard td { font-weight: bold; font-variant-numeric: tabular-nums; }
+.scoreboard .team-cell {
+  text-align: left;
+  max-width: 82px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.scoreboard .now { background: #2f6b3e; }
+.scoreboard .batting { color: #ffeb3b; }
+.scoreboard .total { color: #ffeb3b; font-size: 16px; }
+
+/* ===== ダイヤモンド・BSO ===== */
+.field-status { display: flex; align-items: center; justify-content: center; gap: 18px; padding: 8px 10px 0; }
+.diamond-svg { width: 132px; height: 132px; flex-shrink: 0; }
+.base { fill: var(--base-empty); stroke: #8a8a7a; stroke-width: 2; }
+.base.on { fill: var(--base-on); stroke: #c44a00; }
+.runner-label { font-size: 18px; font-weight: bold; fill: #b23c00; }
+.bso { display: flex; flex-direction: column; gap: 4px; }
+.bso-row { display: flex; align-items: center; gap: 8px; }
+.bso-label { font-weight: 800; width: 14px; font-size: 16px; }
+.bso-dots { display: flex; gap: 5px; }
+.dot { width: 18px; height: 18px; border-radius: 50%; background: #d8d8d0; display: inline-block; }
+#dots-b .dot.on { background: #2e9e48; }
+#dots-s .dot.on { background: #f2b600; }
+#dots-o .dot.on { background: #e53935; }
+.pitcher-info { font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.4; }
+.pitcher-info b { color: var(--text); font-size: 14px; }
+.pitcher-info.warn b { color: #c77700; }
+.pitcher-info.over b { color: var(--danger); }
+
+/* ===== 打者 ===== */
+.current-batter {
+  background: var(--card);
+  margin: 8px 10px 0;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-left: 5px solid var(--green);
+}
+.batter-order {
+  background: var(--green);
+  color: #fff;
+  min-width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: bold;
+  font-size: 15px;
+}
+.batter-main { flex: 1; min-width: 0; }
+.batter-name { font-size: 18px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.batter-sub { font-size: 12px; color: var(--muted); }
+.batter-today { font-size: 12px; color: var(--muted); text-align: right; max-width: 40%; }
+
+/* ===== 投球ボタン ===== */
+.pitch-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 10px 10px 0; }
+.pitch-btn {
+  border: none;
+  border-radius: var(--radius);
+  padding: 14px 4px 10px;
+  font-size: 17px;
+  font-weight: 800;
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  box-shadow: var(--shadow);
+}
+.pitch-btn small { font-size: 10px; font-weight: 500; opacity: 0.9; }
+.pitch-btn:active { transform: scale(0.96); filter: brightness(0.9); }
+.pitch-btn.ball { background: #2e9e48; }
+.pitch-btn.strike { background: #d99a00; }
+.pitch-btn.foul { background: #7b8794; }
+
+/* ===== プレー ===== */
+.play-panel { margin: 10px; background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+.play-tabs { display: flex; border-bottom: 1px solid var(--border); }
+.play-tab {
+  flex: 1;
+  padding: 11px 2px;
+  border: none;
+  background: none;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+  border-bottom: 3px solid transparent;
+}
+.play-tab.active { color: var(--green); border-bottom-color: var(--green); }
+.play-buttons { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; padding: 10px; }
+.play-btn {
+  border: none;
+  border-radius: 10px;
+  padding: 12px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  line-height: 1.2;
+}
+.play-btn b { font-size: 16px; }
+.play-btn small { font-size: 11px; opacity: 0.8; }
+.play-btn:active { transform: scale(0.96); }
+.play-btn.hit { background: #e3f0fd; color: var(--hit); }
+.play-btn.out { background: #fdeaea; color: var(--out); }
+.play-btn.other { background: #fff1e0; color: var(--other); }
+.play-btn.run { background: #f3e8fa; color: var(--run); }
+
+/* ===== 試合終了 ===== */
+.gameover-panel { text-align: center; }
+.gameover-title { font-size: 22px; font-weight: 800; color: var(--green); }
+#gameover-score { font-size: 16px; margin: 6px 0 4px; }
+
+/* ===== ログ ===== */
+.log-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.log-header h3 { margin: 0; color: var(--muted); font-size: 14px; }
+.play-log { max-height: 260px; overflow-y: auto; }
+.log-entry { display: flex; align-items: flex-start; gap: 8px; padding: 7px 0; border-bottom: 1px solid #eee; font-size: 14px; }
+.log-entry:last-child { border-bottom: none; }
+.log-inning { font-size: 11px; color: #fff; background: var(--green); padding: 2px 6px; border-radius: 4px; flex-shrink: 0; margin-top: 1px; }
+.log-mark { font-weight: 800; min-width: 46px; flex-shrink: 0; }
+.log-mark.hit { color: var(--hit); }
+.log-mark.out { color: var(--out); }
+.log-mark.other { color: var(--other); }
+.log-mark.run { color: var(--run); }
+.log-text { color: #333; }
+.log-change { text-align: center; color: var(--muted); font-size: 12px; padding: 4px 0; border-bottom: 1px dashed var(--border); }
+
+/* ===== モーダル ===== */
+.modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.5);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 100;
+}
+.modal-content {
+  background: var(--card);
+  border-radius: 18px 18px 0 0;
+  padding: 18px 16px calc(16px + env(safe-area-inset-bottom));
+  width: 100%;
+  max-width: 560px;
+  max-height: 92dvh;
+  overflow-y: auto;
+  animation: slideUp 0.18s ease-out;
+}
+.modal-content h3 { font-size: 18px; margin-bottom: 6px; }
+.modal-desc { font-size: 14px; color: var(--muted); margin-bottom: 12px; }
+@keyframes slideUp { from { transform: translateY(60px); opacity: 0.5; } to { transform: none; opacity: 1; } }
+
+/* ===== 守備位置 ===== */
+.field-layout {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-areas:
+    "lf cf rf"
+    "ss .  b2"
+    "b3 p  b1"
+    ".  c  .";
+  gap: 8px;
+  max-width: 320px;
+  margin: 0 auto;
+}
+.field-btn {
+  border: 2px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 4px;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.1;
+  background: #fff;
+}
+.field-btn small { font-size: 11px; font-weight: 600; }
+.field-btn:active { transform: scale(0.95); }
+.field-btn.of { background: #e8f5e9; border-color: #81c784; }
+.field-btn.if { background: #fff8e1; border-color: #f0c64a; }
+.field-btn.bat { background: #e3f2fd; border-color: #64b5f6; }
+
+/* ===== 走者 ===== */
+.runner-row { background: var(--bg); border-radius: 10px; padding: 10px; margin-bottom: 8px; }
+.runner-row.batter { background: #eef6ff; }
+.runner-row-title { font-weight: 700; font-size: 14px; margin-bottom: 8px; }
+.runner-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.dest-btn {
+  border: 2px solid var(--border);
+  background: #fff;
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.dest-btn.selected { border-color: var(--green); background: #e3f3e6; color: var(--green); }
+.dest-btn.out.selected { border-color: var(--danger); background: #fdeaea; color: var(--danger); }
+.dest-btn.home.selected { border-color: #ff6b1a; background: #fff0e6; color: #b23c00; }
+
+/* ===== セグメント ===== */
+.seg { display: flex; background: var(--bg); border-radius: 10px; padding: 3px; margin-bottom: 10px; }
+.seg-btn { flex: 1; border: none; background: none; padding: 9px; border-radius: 8px; font-weight: 700; font-size: 14px; color: var(--muted); }
+.seg-btn.active { background: #fff; color: var(--green); box-shadow: var(--shadow); }
+
+/* ===== OCR ===== */
+.spinner {
+  width: 40px; height: 40px;
+  border: 4px solid var(--border);
+  border-top-color: var(--green);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  margin: 16px auto 10px;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.progress-bar { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; margin: 10px 0; }
+.progress-fill { height: 100%; width: 0; background: var(--green); transition: width 0.3s; }
+.ocr-image { width: 100%; max-height: 260px; object-fit: contain; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 12px; background: #fafafa; }
+.ocr-raw { margin-top: 10px; font-size: 12px; color: var(--muted); }
+.ocr-raw pre { white-space: pre-wrap; background: var(--bg); padding: 8px; border-radius: 6px; margin-top: 6px; max-height: 160px; overflow: auto; }
+
+/* ===== スコアブック・結果 ===== */
+.book-wrap { overflow-x: auto; margin-bottom: 14px; -webkit-overflow-scrolling: touch; }
+.book-img { display: block; max-width: none; border: 1px solid var(--border); border-radius: 6px; }
+.book-legend { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+
+.summary-content { padding-bottom: 20px; }
+.final-score { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 6px 0; }
+.final-team { text-align: center; flex: 1; min-width: 0; }
+.final-team .name { font-size: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.final-team .runs { font-size: 42px; font-weight: 800; }
+.final-team.win .runs { color: var(--green); }
+.final-dash { font-size: 28px; color: var(--muted); }
+.final-meta { text-align: center; font-size: 13px; color: var(--muted); }
+.stats-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.stats-table th, .stats-table td { padding: 6px 3px; border-bottom: 1px solid var(--border); text-align: center; }
+.stats-table th { font-size: 11px; color: var(--muted); font-weight: 600; }
+.stats-table td.name { text-align: left; }
+.summary-actions { padding: 0 10px; display: flex; flex-direction: column; gap: 10px; }
+
+/* ===== 送信 ===== */
+.gameover-panel .btn-secondary { margin-top: 10px; }
+.share-previews { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; min-height: 60px; }
+.share-previews a { flex: 0 0 auto; }
+.share-previews img { height: 220px; border: 1px solid var(--border); border-radius: 8px; background: #fff; display: block; }
+.share-sub { font-size: 13px; color: var(--muted); margin: 16px 0 6px; font-weight: 700; }
+.share-text-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; }
+.share-text-row .btn { text-align: center; text-decoration: none; padding: 11px 8px; font-size: 14px; }
+.btn-line { background: #06c755; color: #fff; }
+.btn-mail { background: #e8eef8; color: #1a4f9c; }
+.btn-copy { background: #ececec; color: var(--text); }
+
+/* ===== 引き継ぎ・バックアップ ===== */
+.data-card { margin-top: 24px; }
+.data-card h2 { font-size: 15px; color: var(--muted); margin-bottom: 4px; }
+.data-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.data-buttons .btn { padding: 12px 6px; font-size: 14px; }
+.data-buttons .btn-secondary { margin-top: 0; }
+.file-chip { background: var(--bg); border-radius: 8px; padding: 10px 12px; font-size: 13px; word-break: break-all; }
+.notice { background: #fff6e0; color: #7a5b00; border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-top: 12px; line-height: 1.5; }
+.modal .guide-card { box-shadow: none; background: var(--bg); margin-top: 12px; }
+.guide-card ul { margin: 10px 0 0 18px; line-height: 1.7; }
+.import-text { width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 8px; font-size: 16px; font-family: inherit; }
+
+/* ===== トースト ===== */
+.toast {
+  position: fixed;
+  left: 50%;
+  top: 40%;
+  transform: translate(-50%, -50%);
+  background: rgba(20, 50, 28, 0.94);
+  color: #fff;
+  padding: 18px 26px;
+  border-radius: 14px;
+  font-size: 20px;
+  font-weight: 800;
+  text-align: center;
+  z-index: 200;
+  pointer-events: none;
+  line-height: 1.5;
+}
+.toast small { display: block; font-size: 14px; font-weight: 500; }
+
+@media (min-width: 600px) {
+  .modal { align-items: center; }
+  .modal-content { border-radius: 18px; }
+  .play-buttons { grid-template-columns: repeat(3, 1fr); }
+}
+
+/* ===== v5：早く終える・データの文字送信・読み取り範囲・保存したチーム ===== */
+.btn-early-end { display: block; width: calc(100% - 20px); margin: 4px 10px 12px; padding: 10px; border: 1px dashed #b9b9aa; border-radius: 10px; background: #fff; color: var(--muted); font-size: 14px; font-weight: 700; }
+.end-option { display: block; border: 2px solid var(--green); background: #f1f8f2; }
+.end-option b { display: block; color: var(--green); font-size: 16px; }
+.end-option small { display: block; font-size: 12px; color: var(--muted); font-weight: 500; margin-top: 4px; line-height: 1.5; }
+.end-reasons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.end-reasons .btn { margin-top: 0; padding: 12px 4px; font-size: 14px; line-height: 1.3; }
+.end-reasons small { font-size: 11px; font-weight: 500; }
+.btn-big-line { display: block; text-align: center; text-decoration: none; font-size: 17px; padding: 15px; }
+.export-sub-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.export-sub-row .btn { padding: 11px 6px; font-size: 14px; text-align: center; }
+.export-sub-row .btn.hidden { display: none; }
+.ocr-crop-wrap { display: flex; justify-content: center; background: #222; border-radius: 8px; padding: 4px; }
+#ocr-crop-canvas { display: block; touch-action: none; cursor: crosshair; }
+.ocr-crop-tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.ocr-crop-tools .btn { padding: 10px 4px; font-size: 13px; text-align: center; margin: 0; }
+.ocr-image-sticky { position: sticky; top: -18px; z-index: 2; background: #fff; padding-top: 4px; }
+.ocr-image { max-height: 34vh; touch-action: pinch-zoom; }
+.team-pick { width: 100%; margin-bottom: 10px; padding: 9px; border: 1px solid var(--border); border-radius: 8px; background: #f6faf6; font-size: 15px; color: var(--green); font-weight: 700; }
+.team-pick:disabled { color: var(--muted); font-weight: 500; }
+
+/* ===== v6：手書き読み取り・10人目・打順外の投手 ===== */
+.ocr-choice { display: block; text-align: left; padding: 14px 16px; line-height: 1.4; }
+.ocr-choice small { display: block; font-size: 12px; font-weight: 500; opacity: 0.85; margin-top: 3px; }
+.hand-steps { margin: 10px 0 12px 20px; font-size: 14px; line-height: 1.6; }
+.hand-steps li { margin-bottom: 6px; }
+.hand-steps small { color: var(--muted); font-size: 12px; }
+.player-table tr.extra-row td { background: #f7f7f0; }
+.player-table tr.extra-row input::placeholder { font-size: 12px; }
+.ep-box { margin-top: 10px; font-size: 13px; color: var(--muted); }
+.ep-box summary { cursor: pointer; padding: 4px 0; }
+.ep-row { display: grid; grid-template-columns: 1fr 70px; gap: 8px; margin-top: 6px; }
+.ep-row input { border: 1px solid var(--border); border-radius: 8px; padding: 9px; font-size: 16px; }
+
+/* ===== v7：控え選手・かんたん交代 ===== */
+.bench-box { margin-top: 10px; font-size: 13px; }
+.bench-box summary { cursor: pointer; padding: 8px 10px; background: #f1f6f1; border-radius: 8px; color: var(--green); font-weight: 700; }
+.bench-table { margin-top: 8px; }
+.bench-table th:last-child, .bench-table td:last-child { width: 70px; }
+.btn-bench-add { margin-top: 8px; }
+.sub-quick { background: #f4f8f4; border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+.sub-quick-title { font-weight: 700; font-size: 14px; margin-bottom: 8px; color: var(--green); }
+.sub-quick select { width: 100%; padding: 9px; border: 1px solid var(--border); border-radius: 8px; font-size: 15px; background: #fff; }
+.sub-quick-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: center; }
+.sub-quick-row select { font-size: 14px; padding: 9px 4px; }
+.sub-arrow { font-weight: 800; color: var(--muted); }
+.sub-quick .btn-secondary { margin-top: 8px; padding: 10px; }
+.sub-quick .btn-secondary:disabled { opacity: 0.5; }
+.player-table tr.changed td { background: #fff7d6; }

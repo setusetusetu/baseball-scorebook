@@ -530,3 +530,7 @@ button { font-family: inherit; cursor: pointer; }
 .sub-quick .btn-secondary { margin-top: 8px; padding: 10px; }
 .sub-quick .btn-secondary:disabled { opacity: 0.5; }
 .player-table tr.changed td { background: #fff7d6; }
+
+/* ===== v9：版番号と版の一覧へのリンク ===== */
+.version-line { text-align: center; font-size: 12px; color: var(--muted); margin: 22px 0 10px; }
+.version-line a { color: var(--green); font-weight: 700; }

@@ -1248,6 +1248,9 @@ class App {
     this.subSide = 'away';
     this.toastTimer = null;
     this.bind();
+    // 版番号（index.html の app.js?v=N）をホームに表示
+    const ver = (document.querySelector('script[src*="app.js"]')?.getAttribute('src') || '').match(/v=(\d+)/);
+    if ($('app-version')) $('app-version').textContent = ver ? `V${ver[1]}` : '';
     this.renderHome();
     this.importFromLink();
     // ブラウザが空き容量のために記録を勝手に消さないよう依頼する（対応ブラウザのみ）

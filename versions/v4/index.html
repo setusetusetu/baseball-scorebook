@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#1a5c2e">
+  <title>野球スコアブック（V4）</title>
+  <link rel="stylesheet" href="css/styles.css?v=4">
+</head>
+<body>
+  <div style="background:#fff3cd;color:#664d03;padding:10px 14px;font-size:14px;line-height:1.5;border-bottom:1px solid #e6d28a">これは<b>過去の版 V4</b>（2026-12-07）です。記録は最新版とは別に保存されます。 <a href="../../" style="color:#1a5c2e;font-weight:700">最新版を開く</a> ／ <a href="../" style="color:#1a5c2e">版の一覧</a></div>
+  <!-- ========== ホーム ========== -->
+  <div id="screen-home" class="screen active">
+    <header class="app-header">
+      <h1>⚾ 野球スコアブック</h1>
+      <p class="subtitle">初めてでも書ける・少年野球の記録アプリ</p>
+    </header>
+    <main class="home-content">
+      <button id="btn-new-game" class="btn btn-primary btn-large">＋ 新しい試合を始める</button>
+
+      <details class="guide-card">
+        <summary>はじめての方へ（使い方）</summary>
+        <ol>
+          <li><b>試合設定</b>：オーダー表を撮影すると選手が自動で入ります（あとで直せます）</li>
+          <li><b>1球ごと</b>に「ボール」「ストライク」「ファウル」を押します。4ボールで四球、3ストライクで三振が自動で記録されます</li>
+          <li><b>打ったら</b>「ヒット」「アウト」などを押し、打球が飛んだ守備位置をタップします</li>
+          <li>ランナーがいるときは、<b>各ランナーがどこまで進んだか</b>を選びます</li>
+          <li>間違えたら「↩ 1つ戻す」で取り消せます。記録は自動で保存されます</li>
+        </ol>
+      </details>
+
+      <section class="saved-games">
+        <h2>保存された試合</h2>
+        <div id="game-list" class="game-list"></div>
+      </section>
+
+      <section class="data-card">
+        <h2>データの引き継ぎ・バックアップ</h2>
+        <p class="hint">別のスマホから送られた試合データを読み込めます。記録はこのスマホの中だけにあるので、ときどきバックアップしておくと安心です。</p>
+        <div class="data-buttons">
+          <button class="btn btn-primary" id="btn-open-import">📥 データを読み込む</button>
+          <button class="btn btn-secondary" id="btn-backup-all">📦 全試合をバックアップ</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ========== 試合設定 ========== -->
+  <div id="screen-setup" class="screen">
+    <header class="screen-header">
+      <button class="btn-back" id="btn-setup-back">← 戻る</button>
+      <h2>試合設定</h2>
+    </header>
+    <main class="setup-content">
+      <section class="card">
+        <h3>試合情報</h3>
+        <div class="form-group">
+          <label for="input-tournament">大会名（任意）</label>
+          <input type="text" id="input-tournament" placeholder="例：夏季大会 1回戦">
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="input-date">日付</label>
+            <input type="date" id="input-date">
+          </div>
+          <div class="form-group">
+            <label for="input-innings">イニング数</label>
+            <select id="input-innings">
+              <option value="5">5回</option>
+              <option value="6" selected>6回</option>
+              <option value="7">7回</option>
+              <option value="9">9回</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="input-pitch-limit">投球数の目安（超えそうになると色で知らせます）</label>
+          <select id="input-pitch-limit">
+            <option value="70" selected>70球（学童野球の目安）</option>
+            <option value="80">80球</option>
+            <option value="100">100球</option>
+            <option value="0">表示しない</option>
+          </select>
+        </div>
+      </section>
+
+      <section class="card" data-team-card="away">
+        <div class="team-header">
+          <h3>先攻チーム</h3>
+          <button class="btn btn-sm btn-ocr" data-team="away">📷 オーダー表を読む</button>
+        </div>
+        <div class="form-group">
+          <label for="input-away-team">チーム名</label>
+          <input type="text" id="input-away-team" placeholder="先攻のチーム名">
+        </div>
+        <table class="player-table" id="table-away">
+          <thead><tr><th>打順</th><th>守備</th><th>選手名</th><th>背番号</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </section>
+
+      <section class="card" data-team-card="home">
+        <div class="team-header">
+          <h3>後攻チーム</h3>
+          <button class="btn btn-sm btn-ocr" data-team="home">📷 オーダー表を読む</button>
+        </div>
+        <div class="form-group">
+          <label for="input-home-team">チーム名</label>
+          <input type="text" id="input-home-team" placeholder="後攻のチーム名">
+        </div>
+        <table class="player-table" id="table-home">
+          <thead><tr><th>打順</th><th>守備</th><th>選手名</th><th>背番号</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </section>
+
+      <p class="hint">選手名が空欄の打順は「1番打者」のように表示されます。</p>
+      <button id="btn-start-game" class="btn btn-primary btn-large">試合開始 ▶</button>
+    </main>
+  </div>
+
+  <!-- ========== 記録画面 ========== -->
+  <div id="screen-game" class="screen">
+    <header class="game-header">
+      <button class="btn-back" id="btn-game-back">← ホーム</button>
+      <div class="game-header-info" id="game-inning-label">1回 表</div>
+      <button class="btn-menu" id="btn-game-menu" aria-label="メニュー">≡</button>
+    </header>
+
+    <div class="scoreboard-wrap" id="scoreboard"></div>
+
+    <div class="field-status">
+      <svg viewBox="0 0 200 200" class="diamond-svg" aria-hidden="true">
+        <polygon points="100,30 170,100 100,170 30,100" fill="#cfe3c0" stroke="var(--color-diamond)" stroke-width="3"/>
+        <rect x="88" y="158" width="24" height="24" class="base" transform="rotate(45 100 170)"/>
+        <rect x="158" y="88" width="24" height="24" class="base" id="base-0" transform="rotate(45 170 100)"/>
+        <rect x="88" y="18" width="24" height="24" class="base" id="base-1" transform="rotate(45 100 30)"/>
+        <rect x="18" y="88" width="24" height="24" class="base" id="base-2" transform="rotate(45 30 100)"/>
+        <text x="170" y="140" text-anchor="middle" class="runner-label" id="runner-0"></text>
+        <text x="100" y="70" text-anchor="middle" class="runner-label" id="runner-1"></text>
+        <text x="30" y="140" text-anchor="middle" class="runner-label" id="runner-2"></text>
+      </svg>
+      <div class="bso">
+        <div class="bso-row"><span class="bso-label">B</span><span class="bso-dots" id="dots-b"></span></div>
+        <div class="bso-row"><span class="bso-label">S</span><span class="bso-dots" id="dots-s"></span></div>
+        <div class="bso-row"><span class="bso-label">O</span><span class="bso-dots" id="dots-o"></span></div>
+        <div class="pitcher-info" id="pitcher-info"></div>
+      </div>
+    </div>
+
+    <div class="current-batter">
+      <span class="batter-order" id="batter-order">1</span>
+      <div class="batter-main">
+        <div class="batter-name" id="batter-name">---</div>
+        <div class="batter-sub" id="batter-sub"></div>
+      </div>
+      <div class="batter-today" id="batter-today"></div>
+    </div>
+
+    <div id="live-controls">
+      <div class="pitch-buttons">
+        <button class="pitch-btn ball" data-pitch="ball">ボール<small>4つで四球</small></button>
+        <button class="pitch-btn strike" data-pitch="strike">ストライク<small>空振り・見逃し</small></button>
+        <button class="pitch-btn foul" data-pitch="foul">ファウル<small>2ストライク後は増えない</small></button>
+      </div>
+
+      <div class="play-panel">
+        <div class="play-tabs" role="tablist">
+          <button class="play-tab active" data-tab="hit">ヒット</button>
+          <button class="play-tab" data-tab="out">アウト</button>
+          <button class="play-tab" data-tab="other">出塁その他</button>
+          <button class="play-tab" data-tab="run">走塁</button>
+        </div>
+        <div class="play-buttons" data-panel="hit">
+          <button class="play-btn hit" data-play="single"><b>ヒット</b><small>単打・1塁まで</small></button>
+          <button class="play-btn hit" data-play="double"><b>二塁打</b><small>ツーベース</small></button>
+          <button class="play-btn hit" data-play="triple"><b>三塁打</b><small>スリーベース</small></button>
+          <button class="play-btn hit" data-play="homerun"><b>本塁打</b><small>ホームラン</small></button>
+        </div>
+        <div class="play-buttons hidden" data-panel="out">
+          <button class="play-btn out" data-play="groundout"><b>ゴロ</b><small>転がった打球</small></button>
+          <button class="play-btn out" data-play="flyout"><b>フライ</b><small>高く上がった打球</small></button>
+          <button class="play-btn out" data-play="lineout"><b>ライナー</b><small>まっすぐ速い打球</small></button>
+          <button class="play-btn out" data-play="strikeout"><b>三振</b><small>ボタンで直接</small></button>
+          <button class="play-btn out" data-play="sacrifice"><b>送りバント</b><small>犠打</small></button>
+          <button class="play-btn out" data-play="sacfly"><b>犠牲フライ</b><small>犠飛・3塁走者生還</small></button>
+        </div>
+        <div class="play-buttons hidden" data-panel="other">
+          <button class="play-btn other" data-play="walk"><b>四球</b><small>フォアボール</small></button>
+          <button class="play-btn other" data-play="hbp"><b>死球</b><small>デッドボール</small></button>
+          <button class="play-btn other" data-play="error"><b>エラー</b><small>守備のミスで出塁</small></button>
+          <button class="play-btn other" data-play="fc"><b>野選</b><small>他の走者を狙い全員セーフ</small></button>
+        </div>
+        <div class="play-buttons hidden" data-panel="run">
+          <button class="play-btn run" data-play="steal"><b>盗塁</b><small>盗塁死もここ</small></button>
+          <button class="play-btn run" data-play="wildpitch"><b>暴投・捕逸</b><small>ボークなどの進塁</small></button>
+          <button class="play-btn run" data-play="pickoff"><b>けん制アウト</b><small>走者だけアウト</small></button>
+        </div>
+      </div>
+    </div>
+
+    <div id="gameover-panel" class="card gameover-panel hidden">
+      <p class="gameover-title">試合終了</p>
+      <p id="gameover-score"></p>
+      <button class="btn btn-primary btn-large" id="btn-gameover-share">📤 LINE・メールで送る</button>
+      <button class="btn btn-secondary" id="btn-show-result">試合結果・成績を見る</button>
+    </div>
+
+    <section class="card play-log-section">
+      <div class="log-header">
+        <h3>記録</h3>
+        <button class="btn-undo" id="btn-undo">↩ 1つ戻す</button>
+      </div>
+      <div class="play-log" id="play-log"></div>
+    </section>
+  </div>
+
+  <!-- ========== 結果 ========== -->
+  <div id="screen-summary" class="screen">
+    <header class="screen-header">
+      <button class="btn-back" id="btn-summary-back">← ホーム</button>
+      <h2>試合結果</h2>
+    </header>
+    <main class="summary-content" id="summary-content"></main>
+  </div>
+
+  <!-- ========== 守備位置（打球方向）選択 ========== -->
+  <div id="modal-fielder" class="modal hidden">
+    <div class="modal-content">
+      <h3 id="fielder-title">打球が飛んだ所</h3>
+      <p class="modal-desc" id="fielder-desc">最初にボールを捕った守備位置をタップ</p>
+      <div class="field-layout">
+        <button class="field-btn of" data-pos="7" style="grid-area:lf">7<br><small>レフト</small></button>
+        <button class="field-btn of" data-pos="8" style="grid-area:cf">8<br><small>センター</small></button>
+        <button class="field-btn of" data-pos="9" style="grid-area:rf">9<br><small>ライト</small></button>
+        <button class="field-btn if" data-pos="6" style="grid-area:ss">6<br><small>ショート</small></button>
+        <button class="field-btn if" data-pos="4" style="grid-area:b2">4<br><small>セカンド</small></button>
+        <button class="field-btn if" data-pos="5" style="grid-area:b3">5<br><small>サード</small></button>
+        <button class="field-btn bat" data-pos="1" style="grid-area:p">1<br><small>ピッチャー</small></button>
+        <button class="field-btn if" data-pos="3" style="grid-area:b1">3<br><small>ファースト</small></button>
+        <button class="field-btn bat" data-pos="2" style="grid-area:c">2<br><small>キャッチャー</small></button>
+      </div>
+      <button class="btn btn-secondary" id="btn-fielder-skip">わからない（とばす）</button>
+      <button class="btn btn-cancel" data-close="modal-fielder">キャンセル</button>
+    </div>
+  </div>
+
+  <!-- ========== 走者の進塁 ========== -->
+  <div id="modal-runners" class="modal hidden">
+    <div class="modal-content">
+      <h3 id="runners-title">ランナーはどこまで進んだ？</h3>
+      <p class="modal-desc">プレーが終わった時点の位置を選んでください</p>
+      <div id="runner-options"></div>
+      <p class="form-error hidden" id="runner-error"></p>
+      <button class="btn btn-primary btn-block" id="btn-runners-confirm">決定</button>
+      <button class="btn btn-cancel" data-close="modal-runners">キャンセル</button>
+    </div>
+  </div>
+
+  <!-- ========== OCR ========== -->
+  <div id="modal-ocr" class="modal hidden">
+    <div class="modal-content">
+      <h3>オーダー表を読み取る</h3>
+      <div id="ocr-step-upload">
+        <p class="modal-desc">1チーム分のオーダー表を、明るい場所でまっすぐ撮影してください。読み取り後に必ず確認・修正できます。</p>
+        <label class="btn btn-primary btn-block btn-file">
+          📷 撮影 / 写真を選ぶ
+          <input type="file" accept="image/*" id="input-ocr-file" hidden>
+        </label>
+      </div>
+      <div id="ocr-step-processing" class="hidden">
+        <div class="spinner"></div>
+        <p class="center" id="ocr-status">準備中...</p>
+        <div class="progress-bar"><div class="progress-fill" id="ocr-progress"></div></div>
+        <p class="hint center">初回は読み取り用データ（数MB）をダウンロードするため時間がかかります</p>
+      </div>
+      <div id="ocr-step-result" class="hidden">
+        <p class="modal-desc">写真と見比べて、間違いを直してください</p>
+        <img id="ocr-image" class="ocr-image" alt="撮影したオーダー表">
+        <div class="form-group">
+          <label for="ocr-team-name">チーム名</label>
+          <input type="text" id="ocr-team-name">
+        </div>
+        <table class="player-table" id="ocr-table">
+          <thead><tr><th>打順</th><th>守備</th><th>選手名</th><th>背番号</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <details class="ocr-raw"><summary>読み取った文字（参考）</summary><pre id="ocr-raw-text"></pre></details>
+        <button class="btn btn-primary btn-block" id="btn-ocr-apply">この内容で登録</button>
+      </div>
+      <button class="btn btn-cancel" data-close="modal-ocr">閉じる</button>
+    </div>
+  </div>
+
+  <!-- ========== メニュー ========== -->
+  <div id="modal-menu" class="modal hidden">
+    <div class="modal-content">
+      <h3>メニュー</h3>
+      <button class="btn btn-menu-item" id="btn-open-sub">🔄 選手交代・守備位置の変更</button>
+      <button class="btn btn-menu-item" id="btn-open-book">📖 スコアブックを見る</button>
+      <button class="btn btn-menu-item" id="btn-open-share">📤 途中経過をLINE・メールで送る</button>
+      <button class="btn btn-menu-item" id="btn-open-export">📦 記録係を交代する（データを別のスマホに渡す）</button>
+      <button class="btn btn-menu-item danger" id="btn-end-game">🏁 試合を終了する（コールド・時間切れ等）</button>
+      <button class="btn btn-cancel" data-close="modal-menu">閉じる</button>
+    </div>
+  </div>
+
+  <!-- ========== 選手交代 ========== -->
+  <div id="modal-sub" class="modal hidden">
+    <div class="modal-content">
+      <h3>選手交代・守備位置の変更</h3>
+      <div class="seg" id="sub-team-seg">
+        <button class="seg-btn active" data-side="away"></button>
+        <button class="seg-btn" data-side="home"></button>
+      </div>
+      <p class="modal-desc">代打・代走・投手交代は、その打順の選手名・背番号・守備を書きかえて「保存」してください。</p>
+      <table class="player-table" id="sub-table">
+        <thead><tr><th>打順</th><th>守備</th><th>選手名</th><th>背番号</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <button class="btn btn-primary btn-block" id="btn-sub-save">保存</button>
+      <button class="btn btn-cancel" data-close="modal-sub">キャンセル</button>
+    </div>
+  </div>
+
+  <!-- ========== スコアブック ========== -->
+  <div id="modal-book" class="modal hidden">
+    <div class="modal-content modal-wide">
+      <h3>スコアブック</h3>
+      <div id="book-view"></div>
+      <button class="btn btn-cancel" data-close="modal-book">閉じる</button>
+    </div>
+  </div>
+
+  <!-- ========== LINE・メールで送る ========== -->
+  <div id="modal-share" class="modal hidden">
+    <div class="modal-content">
+      <h3 id="share-title">LINE・メールで送る</h3>
+      <p class="modal-desc">スコアブック（先攻・後攻の2ページ）をそのまま画像にしました。紙のスコアブックの写真と同じように送れます。</p>
+      <div id="share-previews" class="share-previews"></div>
+      <button class="btn btn-primary btn-block" id="btn-share-images">📤 画像を送る（LINE・メールなど）</button>
+      <p class="hint hidden" id="share-no-direct">この端末では画像を直接送れません。「画像を保存」してから、LINEやメールで写真として送ってください。</p>
+      <button class="btn btn-secondary" id="btn-save-images">⬇ 画像を保存する</button>
+      <p class="share-sub">文字だけで送る</p>
+      <div class="share-text-row">
+        <a class="btn btn-line" id="link-share-line" target="_blank" rel="noopener">LINEで送る</a>
+        <a class="btn btn-mail" id="link-share-mail">メールで送る</a>
+        <button class="btn btn-copy" id="btn-copy-text">コピー</button>
+      </div>
+      <button class="btn btn-cancel" data-close="modal-share">閉じる</button>
+    </div>
+  </div>
+
+  <!-- ========== データを渡す ========== -->
+  <div id="modal-export" class="modal hidden">
+    <div class="modal-content">
+      <h3 id="export-title">試合データを渡す</h3>
+      <p class="modal-desc" id="export-desc"></p>
+      <div class="file-chip" id="export-file-name"></div>
+      <button class="btn btn-primary btn-block" id="btn-export-share">📤 LINE・メールなどで送る</button>
+      <button class="btn btn-secondary" id="btn-export-save">⬇ ファイルとして保存</button>
+      <p class="notice hidden" id="export-warn">⚠ 渡したあとは、受け取った人が続きを記録してください。2台で同時に記録すると内容が合わなくなります。</p>
+      <details class="guide-card">
+        <summary>受け取った人の読み込み方</summary>
+        <ol>
+          <li>LINEなどで届いたファイルを開き、「保存」（iPhoneは共有ボタン →「"ファイル"に保存」）を選ぶ</li>
+          <li>このアプリを開き、ホーム画面の「📥 データを読み込む」をタップ</li>
+          <li>「ファイルを選ぶ」で、保存したファイルを選ぶ（Androidは「ダウンロード」の中にあります）</li>
+        </ol>
+      </details>
+      <button class="btn btn-cancel" data-close="modal-export">閉じる</button>
+    </div>
+  </div>
+
+  <!-- ========== データを読み込む ========== -->
+  <div id="modal-import" class="modal hidden">
+    <div class="modal-content">
+      <h3>データを読み込む</h3>
+      <p class="modal-desc">送られてきた「スコアブック_データ_〜.txt」を選んでください。</p>
+      <label class="btn btn-primary btn-block btn-file">
+        📂 ファイルを選ぶ
+        <input type="file" id="input-import-file" accept=".txt,.json,text/plain,application/json" hidden>
+      </label>
+      <details class="guide-card">
+        <summary>LINEで受け取ったファイルが見つからないとき</summary>
+        <ul>
+          <li><b>iPhone</b>：LINEのトークでファイルをタップ → 共有ボタン →「"ファイル"に保存」。その後「ファイルを選ぶ」で保存した場所を開きます</li>
+          <li><b>Android</b>：LINEのトークでファイルをタップして保存 →「ファイルを選ぶ」→「ダウンロード」を開きます</li>
+        </ul>
+      </details>
+      <p class="share-sub">または、データの文字を貼り付け</p>
+      <textarea id="import-text" class="import-text" rows="3" placeholder="ファイルの中身（{&quot;app&quot;:&quot;baseball-scorebook&quot; で始まる文字）を貼り付け"></textarea>
+      <button class="btn btn-secondary" id="btn-import-text">貼り付けたデータを読み込む</button>
+      <p class="form-error hidden" id="import-error"></p>
+      <button class="btn btn-cancel" data-close="modal-import">閉じる</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="js/app.js?v=4"></script>
+</body>
+</html>

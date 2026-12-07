@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>野球スコアブック 版の一覧</title>
+  <style>
+    body { margin: 0; font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic", Meiryo, sans-serif; background: #f3f4ee; color: #1a1a1a; }
+    header { background: #1a5c2e; color: #fff; padding: 18px 16px; }
+    header h1 { margin: 0; font-size: 20px; }
+    header p { margin: 6px 0 0; font-size: 13px; opacity: .9; }
+    main { max-width: 640px; margin: 0 auto; padding: 12px; }
+    .latest { display: block; text-align: center; background: #1a5c2e; color: #fff; text-decoration: none; font-weight: 700; padding: 14px; border-radius: 12px; margin: 6px 0 14px; }
+    ul { list-style: none; padding: 0; margin: 0; }
+    li { background: #fff; border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    .head { display: flex; align-items: center; gap: 8px; }
+    .head b { font-size: 18px; color: #1a5c2e; }
+    .new { background: #e3f3e6; color: #1a5c2e; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 10px; }
+    .date { margin-left: auto; font-size: 12px; color: #5f6368; }
+    li p { margin: 6px 0 8px; font-size: 14px; line-height: 1.6; }
+    li a { color: #1a5c2e; font-weight: 700; font-size: 14px; }
+    .note { font-size: 13px; color: #5f6368; line-height: 1.6; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>⚾ 野球スコアブック 版の一覧</h1>
+    <p>更新するたびに、前の版も上書きせずに残しています。</p>
+  </header>
+  <main>
+    <a class="latest" href="../">最新版を開く</a>
+    <p class="note">過去の版は、最新版とは別の場所に記録を保存します（最新版の記録は変わりません）。</p>
+    <ul>
+      <li>
+        <div class="head"><b>V9</b><span class="new">最新</span><span class="date">2026-12-07</span></div>
+        <p>ホームに版番号と「以前のバージョン（版の一覧）」へのリンクを追加。今後は更新のたびに前の版を残す</p>
+        <a href="v9/">V9を開く</a>
+      </li>
+      <li>
+        <div class="head"><b>V8</b><span class="date">2026-12-07</span></div>
+        <p>手書きの文字の貼り付け読み込みを改善（監督・控えの行で止まらない、エラーを見える所に表示）</p>
+        <a href="v8/">V8を開く</a>
+      </li>
+      <li>
+        <div class="head"><b>V7</b><span class="date">2026-12-07</span></div>
+        <p>控え選手の登録、控えから選ぶだけの選手交代・投手交代</p>
+        <a href="v7/">V7を開く</a>
+      </li>
+      <li>
+        <div class="head"><b>V6</b><span class="date">2026-12-07</span></div>
+        <p>手書きオーダー表（Googleレンズの文字を貼り付け）、打順10番・DH、投球記号を －〇✓ に変更</p>
+        <a href="v6/">V6を開く</a>
+      </li>
+      <li>
+        <div class="head"><b>V5</b><span class="date">2026-12-07</span></div>
+        <p>時間切れ・コールド（5回終了など）、バントヒット、LINEの文字でデータを送る、読み取り範囲の指定、保存したチーム</p>
+        <a href="v5/">V5を開く</a>
+      </li>
+      <li>
+        <div class="head"><b>V4</b><span class="date">2026-12-07</span></div>
+        <p>送る画像を早稲田式スコアブックのページそのものに変更</p>
+        <a href="v4/">V4を開く</a>
+      </li>
+      <li>
+        <div class="head"><b>V3</b><span class="date">2026-12-07</span></div>
+        <p>試合データを別のスマホに渡す（ファイル）、全試合のバックアップ</p>
+        <a href="v3/">V3を開く</a>
+      </li>
+      <li>
+        <div class="head"><b>V2</b><span class="date">2026-12-07</span></div>
+        <p>試合結果をLINE・メールで送る（画像・文字）</p>
+        <a href="v2/">V2を開く</a>
+      </li>
+      <li>
+        <div class="head"><b>V1</b><span class="date">2026-12-07</span></div>
+        <p>最初の版。1球ごとの記録、ヒット・アウト等の記録、走者の進塁、オーダー表の写真読み取り（印刷）、試合結果・成績</p>
+        <a href="v1/">V1を開く</a>
+      </li>
+    </ul>
+  </main>
+</body>
+</html>
