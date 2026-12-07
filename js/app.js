@@ -125,7 +125,7 @@ class GameEngine {
       inning: 1, isTop: true, outs: 0,
       bases: [null, null, null],
       batterIndex: { away: 0, home: 0 },
-      count: { balls: 0, strikes: 0 },
+      count: { balls: 0, strikes: 0, seq: [] },
       scores: { away: Array(n).fill(0), home: Array(n).fill(0) },
       hits: { away: 0, home: 0 },
       errors: { away: 0, home: 0 },
@@ -201,12 +201,14 @@ class GameEngine {
     this.pushHistory();
     const c = this.s.count;
     let play = null;
+    if (!c.seq) c.seq = [];
     if (kind === 'ball' && c.balls >= 3) {
       play = this._batterPlay('walk', null, null);
     } else if (kind === 'strike' && c.strikes >= 2) {
       play = this._batterPlay('strikeout', null, null);
     } else {
       this.addPitch();
+      c.seq.push({ ball: 'B', strike: 'S', foul: 'F' }[kind]);
       if (kind === 'ball') c.balls++;
       else if (kind === 'strike') c.strikes++;
       else if (kind === 'foul' && c.strikes < 2) c.strikes++;
@@ -261,27 +263,31 @@ class GameEngine {
     return null;
   }
 
+  // 前の走者から順に動かす。アウトには何個目のアウトか（outNo）を付ける
   _applyMoves(dest, batterRef) {
     const nb = [null, null, null];
     const scorers = [];
     const moves = [];
     let outs = 0;
-    for (let i = 2; i >= 0; i--) {
-      const r = this.s.bases[i];
-      if (!r) continue;
-      const d = dest[i] ?? i;
-      moves.push({ runner: r, origin: i, d });
-      if (d === 'out') outs++;
+    const move = (r, origin, d) => {
+      const m = { runner: r, origin, d };
+      if (d === 'out') m.outNo = Math.min(3, this.s.outs + ++outs);
       else if (d === 3) scorers.push(r);
       else nb[d] = r;
-    }
-    if (batterRef) {
-      const d = dest.batter;
-      if (d === 'out') outs++;
-      else if (d === 3) scorers.push(batterRef);
-      else nb[d] = batterRef;
-    }
+      moves.push(m);
+    };
+    for (let i = 2; i >= 0; i--) if (this.s.bases[i]) move(this.s.bases[i], i, dest[i] ?? i);
+    if (batterRef) move(batterRef, -1, dest.batter);
     return { nb, scorers, moves, outs };
+  }
+
+  // スコアブックの各マスを描くための、走者ごとの動きの記録
+  static moveRecords(moves, nullified) {
+    return moves.map(m => ({
+      pa: m.runner.pa, order: m.runner.order, from: m.origin, to: m.d,
+      ...(m.outNo ? { outNo: m.outNo } : {}),
+      ...(nullified && m.d === 3 ? { nullified: true } : {})
+    }));
   }
 
   batterPlay(type, fielder, dest) {
@@ -296,8 +302,11 @@ class GameEngine {
     const s = this.s;
     const side = this.side;
     const batter = this.currentBatter();
-    const bref = { order: batter.order, name: batter.label, number: batter.number };
+    const bref = { order: batter.order, name: batter.label, number: batter.number, pa: this.plays.length };
     const pitcher = this.addPitch();
+    const pitchSeq = [...(s.count.seq || [])];
+    if (type === 'walk') pitchSeq.push('B');
+    if (type === 'strikeout') pitchSeq.push('S');
     dest = dest || this.defaultDest(type);
 
     const { nb, scorers, moves, outs } = this._applyMoves(dest, bref);
@@ -308,7 +317,7 @@ class GameEngine {
     const runs = runScorers.length;
     const dp = outs >= 2;
 
-    const runnerText = moves.filter(m => m.d !== m.origin).map(m => `${m.runner.name} ${destText(m.origin, m.d)}`);
+    const runnerText = moves.filter(m => m.origin >= 0 && m.d !== m.origin).map(m => `${m.runner.name} ${destText(m.origin, m.d)}`);
     if (dest.batter === 'out' && !['strikeout', 'groundout', 'flyout', 'lineout', 'sacrifice', 'sacfly'].includes(type)) {
       runnerText.push(`${bref.name} アウト`);
     }
@@ -322,7 +331,10 @@ class GameEngine {
       short: shortNotation(type, fielder, dp),
       label: longLabel(type, fielder, dp),
       detail: runnerText.join('、') + (nullified ? '（3アウトのため得点なし）' : ''),
-      pitcher: pitcher.key
+      pitcher: pitcher.key,
+      position: batter.position || 0,
+      pitchSeq,
+      moves: GameEngine.moveRecords(moves, nullified)
     };
     this.plays.push(play);
 
@@ -332,7 +344,7 @@ class GameEngine {
     s.bases = nb;
     s.outs = Math.min(3, totalOuts);
     s.batterIndex[side] = (s.batterIndex[side] + 1) % this.lineup(side).length;
-    s.count = { balls: 0, strikes: 0 };
+    s.count = { balls: 0, strikes: 0, seq: [] };
     this._afterPlay(play);
     return play;
   }
@@ -362,7 +374,8 @@ class GameEngine {
       short,
       label: { steal: '盗塁', wildpitch: '暴投・捕逸など', pickoff: 'けん制' }[type],
       detail: changed.map(m => `${m.runner.name} ${destText(m.origin, m.d)}`).join('、'),
-      pitcher: pitcher.key
+      pitcher: pitcher.key,
+      moves: GameEngine.moveRecords(changed, false)
     };
     this.plays.push(play);
     s.scores[side][s.inning - 1] += runs;
@@ -387,7 +400,7 @@ class GameEngine {
     const n = this.game.innings;
     s.outs = 0;
     s.bases = [null, null, null];
-    s.count = { balls: 0, strikes: 0 };
+    s.count = { balls: 0, strikes: 0, seq: [] };
     const a = this.total('away');
     const h = this.total('home');
     if (s.isTop) {
@@ -455,7 +468,7 @@ class GameEngine {
       if (!rows.has(key)) {
         const pc = this.s.pitchCounts[key] || {};
         const [, number, name] = key.split('|');
-        rows.set(key, { name: pc.name || name, number: pc.number ?? number, pitches: pc.n || 0, bf: 0, h: 0, k: 0, bb: 0, r: 0 });
+        rows.set(key, { name: pc.name || name, number: pc.number ?? number, pitches: pc.n || 0, bf: 0, h: 0, k: 0, bb: 0, r: 0, outs: 0 });
       }
       return rows.get(key);
     };
@@ -469,6 +482,7 @@ class GameEngine {
         if (p.type === 'walk' || p.type === 'hbp') r.bb++;
       }
       r.r += p.runs;
+      r.outs += p.outs;
     }
     for (const [key, pc] of Object.entries(this.s.pitchCounts)) if (pc.side === side) get(key);
     return [...rows.values()];
@@ -516,43 +530,6 @@ function scoreboardHTML(e) {
     return h + `<td class="total">${e.total(side)}</td><td>${s.hits[side]}</td><td>${s.errors[side]}</td></tr>`;
   };
   return `<table class="scoreboard"><thead>${head}</thead><tbody>${row('away')}${row('home')}</tbody></table>`;
-}
-
-function bookHTML(e, side) {
-  const team = e.team(side);
-  const plays = e.plays.filter(p => p.side === side);
-  const lastInning = Math.max(e.game.innings, ...plays.map(p => p.inning));
-  const slots = team.players.length;
-
-  let h = `<div class="book-title">${side === 'away' ? '先攻' : '後攻'}：${esc(team.name)}</div>`;
-  h += '<div class="book-wrap"><table class="book-table"><thead><tr><th>打順</th><th>選手</th>';
-  for (let i = 1; i <= lastInning; i++) h += `<th>${i}</th>`;
-  h += '</tr></thead><tbody>';
-
-  for (let order = 1; order <= slots; order++) {
-    const names = slotNames(e, side, order);
-    h += `<tr><td>${order}</td><td class="name">${names.map(esc).join('<br>')}</td>`;
-    for (let inn = 1; inn <= lastInning; inn++) {
-      const inPlays = plays.filter(p => p.inning === inn);
-      const cells = inPlays.filter(p => p.kind === 'batter' && p.order === order).map(p => {
-        let t = esc(p.short);
-        if (p.rbi > 0) t += `<span class="rbi">${p.rbi}点</span>`;
-        if (p.endsHalf) t += ' /';
-        return t;
-      });
-      const scored = inPlays.some(p => (p.scorers || []).some(sc => sc.order === order));
-      const stole = inPlays.some(p => (p.stealers || []).some(st => st.order === order));
-      let cell = cells.join('<br>');
-      if (stole) cell += ' <small>盗</small>';
-      if (scored) cell += ' <span class="scored">●</span>';
-      h += `<td class="cell">${cell}</td>`;
-    }
-    h += '</tr>';
-  }
-  h += '</tbody><tfoot><tr><td colspan="2">得点</td>';
-  for (let i = 1; i <= lastInning; i++) h += `<td>${e.s.scores[side][i - 1] ?? ''}</td>`;
-  h += '</tr></tfoot></table></div>';
-  return h;
 }
 
 // ===== 送信用テキスト =====
@@ -659,122 +636,435 @@ function lineScoreModel(e) {
   return { header, rows, leftCols: [0] };
 }
 
-function sheetModel(e, side) {
-  const plays = e.plays.filter(p => p.side === side);
-  const last = Math.max(e.game.innings, ...plays.map(p => p.inning));
-  const stats = e.battingStats(side);
-  const keys = ['ab', 'h', 'rbi', 'r', 'sb'];
-  const total = { ab: 0, h: 0, rbi: 0, r: 0, sb: 0 };
-  const rows = [];
-  for (let order = 1; order <= e.lineup(side).length; order++) {
-    const cells = [order, slotNames(e, side, order).map(n => [{ t: n }])];
-    for (let inn = 1; inn <= last; inn++) {
-      const ip = plays.filter(p => p.inning === inn);
-      const lines = ip.filter(p => p.kind === 'batter' && p.order === order).map(p => {
-        const line = [{ t: p.short, c: { hit: '#1565c0', out: '#1a1a1a', other: '#c25e00' }[CATEGORY[p.type]] }];
-        if (p.rbi > 0) line.push({ t: ` ${p.rbi}点`, s: true, c: '#5f6368' });
-        if (p.endsHalf) line.push({ t: ' /', c: '#5f6368' });
-        return line;
-      });
-      const marks = [];
-      if (ip.some(p => (p.stealers || []).some(st => st.order === order))) marks.push({ t: ' 盗', s: true, c: '#6a1b9a' });
-      if (ip.some(p => (p.scorers || []).some(sc => sc.order === order))) marks.push({ t: ' ●', c: '#d32f2f' });
-      if (marks.length) { if (!lines.length) lines.push([]); lines[lines.length - 1].push(...marks); }
-      cells.push(lines);
-    }
-    const mine = stats.filter(r => r.order === order);
-    for (const k of keys) {
-      const v = sum(mine.map(r => r[k]));
-      total[k] += v;
-      cells.push(v);
-    }
-    rows.push({ cells });
-  }
-  rows.push({
-    bg: '#f4f4ee', bold: true,
-    cells: ['', '計', ...Array.from({ length: last }, (_, i) => e.s.scores[side][i] ?? ''), ...keys.map(k => total[k])]
-  });
-  return {
-    header: ['打順', '選手', ...Array.from({ length: last }, (_, i) => `${i + 1}回`), '打数', '安打', '打点', '得点', '盗塁'],
-    rows, leftCols: [1]
-  };
-}
-
 function pitcherModel(e, side) {
-  const rows = e.pitchingStats(side).map(r => ({ cells: [r.name, r.pitches, r.bf, r.h, r.k, r.bb, r.r] }));
-  if (!rows.length) rows.push({ cells: ['記録なし', '', '', '', '', '', ''] });
-  return { header: ['投手', '球数', '打者', '被安打', '奪三振', '四死球', '失点'], rows, leftCols: [0] };
+  const ip = (o) => `${Math.floor(o / 3)}${o % 3 ? ` ${o % 3}/3` : ''}`;
+  const rows = e.pitchingStats(side).map(r => ({ cells: [r.name, ip(r.outs), r.bf, r.pitches, r.h, r.bb, r.k, r.r] }));
+  if (!rows.length) rows.push({ cells: ['記録なし', '', '', '', '', '', '', ''] });
+  return { header: ['投手', '投球回', '打者', '球数', '安打', '四死球', '三振', '失点'], rows, leftCols: [0] };
 }
 
-// 1チーム分（紙のスコアブックの1ページ分）を画像にする
-function buildSheetCanvas(e, side) {
+// ===== 早稲田式スコアブックのページを描く =====
+const SB = { cell: 80, strip: 13, orderW: 26, posW: 28, statW: 32, headH: 24, footH: 22 };
+const PITCH_SYM = { B: ['●', '#2e7d32'], S: ['×', '#c62828'], F: ['△', '#555'] };
+const ROMAN = ['', 'Ⅰ', 'Ⅱ', 'Ⅲ'];
+const SB_STATS = [['打数', 'ab'], ['得点', 'r'], ['安打', 'h'], ['打点', 'rbi'], ['三振', 'k'], ['四死', 'bb'], ['盗塁', 'sb']];
+
+// 打席ごとに、その打者（走者）がその後どう動いたかを集める
+function scorebookCells(e, side) {
+  const cells = new Map();
+  e.plays.forEach((p, idx) => {
+    if (p.side !== side) return;
+    if (p.kind === 'batter') cells.set(idx, { pa: idx, play: p, events: [] });
+    for (const m of p.moves || []) {
+      const c = cells.get(m.pa);
+      if (c) c.events.push({ p, idx, m });
+    }
+  });
+  return cells;
+}
+
+function halfDone(e, p) {
+  const s = e.s;
+  return s.gameOver || s.inning > p.inning || (s.inning === p.inning && p.isTop && !s.isTop);
+}
+
+function eventLabel(ev, isOut) {
+  if (ev.p.kind === 'batter') return `(${ev.p.order})`;
+  return { steal: isOut ? 'CS' : 'S', wildpitch: 'WP', pickoff: 'PO' }[ev.p.type] || '';
+}
+
+function analyzeCell(e, c) {
+  const p = c.play;
+  const a = { segs: [], labels: {}, scored: false, outNo: 0, lob: false, legacy: !p.moves, batterSafe: true };
+  if (a.legacy) return a;
+  let pos = null;
+  for (const ev of c.events) {
+    const { m } = ev;
+    const own = ev.idx === c.pa;
+    if (m.to === 'out') {
+      a.outNo = m.outNo || 0;
+      if (own) a.batterSafe = false;
+      else if (m.from >= 0) a.labels[Math.min(3, m.from + 1)] = eventLabel(ev, true);
+      pos = null;
+      continue;
+    }
+    if (m.nullified) { pos = m.from; continue; }
+    for (let b = m.from + 1; b <= m.to; b++) a.segs.push({ b, hit: own && HIT_TYPES.includes(p.type) });
+    if (!own && m.to > m.from) a.labels[m.to] = eventLabel(ev, false);
+    if (m.to === 3) { a.scored = true; pos = null; } else pos = m.to;
+  }
+  a.lob = pos !== null && halfDone(e, p);
+  return a;
+}
+
+// 1塁側（右下）に書く打撃結果
+function resultMark(p, batterSafe) {
+  const f = p.fielder;
+  const n = f ? String(f) : '';
+  switch (p.type) {
+    case 'single': case 'double': case 'triple': case 'homerun': return { text: n, color: '#1565c0' };
+    case 'strikeout': return { text: 'K' };
+    case 'groundout':
+      if (!f) return { text: 'ゴ' };
+      return { text: batterSafe || f === 3 ? n : `${f}-3`, deco: 'ground' };
+    case 'flyout': return f ? { text: n, deco: 'fly' } : { text: '飛' };
+    case 'lineout': return f ? { text: n, deco: 'line' } : { text: '直' };
+    case 'sacrifice': return { text: f ? (f === 3 ? '3' : `${f}-3`) : '', tag: '犠' };
+    case 'sacfly': return f ? { text: n, deco: 'fly', tag: '犠' } : { text: '', tag: '犠飛' };
+    case 'walk': return { text: 'B' };
+    case 'hbp': return { text: 'DB' };
+    case 'error': return { text: `E${n}`, color: '#c25e00' };
+    case 'fc': return { text: `FC${n}` };
+  }
+  return { text: p.short || '' };
+}
+
+function drawPACell(ctx, x, y, e, c, isLastOfHalf) {
+  const S = SB.cell;
+  const p = c.play;
+  const a = analyzeCell(e, c);
+
+  // 投球（左の細い列）
+  ctx.strokeStyle = '#d8d8cc';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(x + SB.strip + 0.5, y); ctx.lineTo(x + SB.strip + 0.5, y + S); ctx.stroke();
+  const seq = p.pitchSeq || [];
+  const step = Math.min(10, (S - 6) / Math.max(1, seq.length));
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  seq.forEach((k, i) => {
+    const [sym, color] = PITCH_SYM[k] || ['?', '#555'];
+    ctx.font = imgFont(Math.min(9, step), false);
+    ctx.fillStyle = color;
+    ctx.fillText(sym, x + SB.strip / 2 + 0.5, y + 4 + step * i + step / 2);
+  });
+
+  const ax = x + SB.strip;
+  const aw = S - SB.strip;
+  const mx = ax + aw / 2;
+  const my = y + S / 2;
+  const r = Math.min(aw, S) / 2 - 13;
+  const P = [[mx, my + r], [mx + r, my], [mx, my - r], [mx - r, my], [mx, my + r]];
+
+  if (a.legacy) {
+    ctx.font = imgFont(12, true);
+    ctx.fillStyle = '#1a1a1a';
+    ctx.fillText(p.short || '', mx, my);
+    return;
+  }
+
+  // ダイヤモンド（薄い線）と進んだ塁（太い線）
+  ctx.strokeStyle = '#cfcfc2';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  P.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+  ctx.stroke();
+  ctx.lineCap = 'round';
+  for (const sg of a.segs) {
+    ctx.strokeStyle = sg.hit ? '#1565c0' : '#1a1a1a';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(...P[sg.b]); ctx.lineTo(...P[sg.b + 1]); ctx.stroke();
+  }
+  ctx.lineCap = 'butt';
+
+  // 中央：得点◆ / アウト番号 / 残塁ℓ
+  if (a.scored) {
+    const q = r * 0.5;
+    ctx.fillStyle = '#1a1a1a';
+    ctx.beginPath(); ctx.moveTo(mx, my + q); ctx.lineTo(mx + q, my); ctx.lineTo(mx, my - q); ctx.lineTo(mx - q, my); ctx.closePath(); ctx.fill();
+  } else if (a.outNo) {
+    ctx.font = imgFont(16, true);
+    ctx.fillStyle = '#c62828';
+    ctx.fillText(ROMAN[a.outNo], mx, my + (p.outs >= 2 && !a.batterSafe ? -3 : 0));
+    if (p.outs >= 2 && !a.batterSafe) { ctx.font = imgFont(8, true); ctx.fillText('DP', mx, my + 10); }
+  } else if (a.lob) {
+    ctx.font = `italic ${imgFont(15)}`;
+    ctx.fillStyle = '#777';
+    ctx.fillText('ℓ', mx, my);
+  }
+
+  // 四隅：何番打者のときに進んだか（右上=2塁 左上=3塁 左下=本塁）
+  ctx.font = imgFont(10, true);
+  ctx.fillStyle = '#333';
+  const L = a.labels;
+  ctx.textBaseline = 'alphabetic';
+  if (L[1]) { ctx.textAlign = 'right'; ctx.fillText(L[1], ax + aw - 3, y + 12); }
+  if (L[2]) { ctx.textAlign = 'left'; ctx.fillText(L[2], ax + 3, y + 12); }
+  if (L[3]) { ctx.textAlign = 'left'; ctx.fillText(L[3], ax + 3, y + S - 5); }
+
+  // 右下：打撃結果（打球の守備位置など）
+  const rm = resultMark(p, a.batterSafe);
+  ctx.textAlign = 'right';
+  ctx.font = imgFont(13, true);
+  ctx.fillStyle = rm.color || '#1a1a1a';
+  const tx = ax + aw - 4;
+  const ty = y + S - 6;
+  ctx.fillText(rm.text, tx, ty);
+  if (rm.deco && rm.text) {
+    const full = ctx.measureText(rm.text).width;
+    const first = ctx.measureText(rm.text[0]).width;
+    const cx = tx - full + first / 2;
+    ctx.strokeStyle = rm.color || '#1a1a1a';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    if (rm.deco === 'fly') ctx.arc(cx, ty - 6, first * 0.75, Math.PI * 1.15, Math.PI * 1.85);
+    if (rm.deco === 'ground') ctx.arc(cx, ty - 4, first * 0.75, Math.PI * 0.15, Math.PI * 0.85);
+    if (rm.deco === 'line') { ctx.moveTo(cx - first * 0.7, ty - 13); ctx.lineTo(cx + first * 0.7, ty - 13); }
+    ctx.stroke();
+  }
+  if (rm.tag) {
+    ctx.font = imgFont(9, true);
+    ctx.fillStyle = '#555';
+    ctx.fillText(rm.tag, tx, ty - 15);
+  }
+
+  // チェンジ（この打者でイニング終了）
+  if (isLastOfHalf) {
+    ctx.strokeStyle = '#c62828';
+    ctx.lineWidth = 1.6;
+    for (const d of [0, 5]) {
+      ctx.beginPath(); ctx.moveTo(x + S - 16 + d, y + S + 4); ctx.lineTo(x + S - 9 + d, y + S - 5); ctx.stroke();
+    }
+  }
+}
+
+function slotEntries(e, side, order) {
+  const list = [];
+  const add = (name, number, position) => { if (!list.some(x => x.name === name)) list.push({ name, number, position }); };
+  for (const p of e.plays) if (p.side === side && p.kind === 'batter' && p.order === order) add(p.batter, p.number, p.position);
+  const cur = e.lineup(side)[order - 1];
+  add(playerLabel(cur, order), cur.number, +cur.position || 0);
+  return list;
+}
+
+// 1チーム分（紙のスコアブックの1ページ）を画像にする
+function buildScorebookCanvas(e, side) {
   const g = e.game;
+  const team = e.team(side);
+  const cellMap = scorebookCells(e, side);
+  const pas = [...cellMap.values()];
+  const lastInning = Math.max(inningCount(e), ...e.plays.map(p => p.inning));
+
+  // 打者一巡したイニングは列を増やす（紙のスコアブックと同じ）
+  const cols = [];
+  const colOf = new Map();
+  const lastOfHalf = new Set();
+  for (let inn = 1; inn <= lastInning; inn++) {
+    const inPas = pas.filter(c => c.play.inning === inn);
+    const occ = {};
+    let maxK = 1;
+    const start = cols.length;
+    for (const c of inPas) {
+      const k = occ[c.play.order] = (occ[c.play.order] ?? -1) + 1;
+      maxK = Math.max(maxK, k + 1);
+      colOf.set(c.pa, start + k);
+    }
+    for (let k = 0; k < maxK; k++) cols.push({ inning: inn, k, start });
+    const ended = e.plays.some(p => p.side === side && p.inning === inn && p.endsHalf);
+    if (ended && inPas.length) lastOfHalf.add(inPas[inPas.length - 1].pa);
+  }
+
+  const slots = team.players.length;
+  const entries = Array.from({ length: slots }, (_, i) => slotEntries(e, side, i + 1));
+  const stats = e.battingStats(side);
+  const slotStats = Array.from({ length: slots }, (_, i) => {
+    const mine = stats.filter(r => r.order === i + 1);
+    return Object.fromEntries(SB_STATS.map(([, k]) => [k, sum(mine.map(r => r[k]))]));
+  });
+
   const m = document.createElement('canvas').getContext('2d');
+  m.font = imgFont(13, true);
+  let nameW = 84;
+  entries.flat().forEach(en => { nameW = Math.max(nameW, m.measureText(en.name).width + 14); });
+  nameW = Math.min(nameW, 150);
+  const leftW = SB.orderW + SB.posW + nameW;
+  const gridW = leftW + cols.length * SB.cell + SB_STATS.length * SB.statW;
+
   const line = autosize(m, lineScoreModel(e));
-  const sheet = autosize(m, sheetModel(e, side));
   const pitch = autosize(m, pitcherModel(e, side));
-  const meta = `${g.date || ''} ${g.tournament || ''}　${statusLabel(e)}`.trim();
-  const score = `${g.awayTeam.name}  ${e.total('away')} - ${e.total('home')}  ${g.homeTeam.name}`;
-  m.font = imgFont(22, true);
-  const scoreW = m.measureText(score).width;
-  m.font = imgFont(13);
-  const P = 20;
-  const W = Math.ceil(Math.max(tableWidth(line), tableWidth(sheet), tableWidth(pitch), scoreW, m.measureText(meta).width, 340)) + P * 2;
-  const titleH = 70, secH = 34, gap = 18, footH = 40;
-  const H = P + titleH + tableHeight(line) + gap + secH + tableHeight(sheet) + gap + secH + tableHeight(pitch) + footH + P;
+  const P = 18;
+  const legend = [
+    '投球（各マス左の列）：●ボール　×ストライク　△ファウル',
+    'マス：太線＝進んだ塁（青はヒット）　中央の◆＝得点　Ⅰ〜Ⅲ＝何個目のアウトか　ℓ＝残塁　//＝この打者でチェンジ',
+    '右下の数字＝打球を処理した守備位置（1投 2捕 3一 4二 5三 6遊 7左 8中 9右）　6-3⌣＝ゴロ　8⌒＝フライ　1‾＝ライナー',
+    '(4)＝4番打者のときに進塁　S＝盗塁　CS＝盗塁死　WP＝暴投など　PO＝けん制死　K＝三振　B＝四球　DB＝死球　E＝失策　FC＝野選　犠＝犠打・犠飛'
+  ];
+  m.font = imgFont(10.5);
+  const legendW = Math.max(...legend.map(t => m.measureText(t).width));
+  const W = Math.ceil(Math.max(gridW, tableWidth(line), tableWidth(pitch), legendW, 360)) + P * 2;
+  const gridH = SB.headH + slots * SB.cell + 4 * SB.footH;
+  const H = Math.ceil(P + 62 + tableHeight(line) + 16 + gridH + 18 + 30 + tableHeight(pitch) + 14 + legend.length * 15 + P);
 
   const scale = 2;
-  const c = document.createElement('canvas');
-  c.width = W * scale;
-  c.height = H * scale;
-  const ctx = c.getContext('2d');
+  const canvas = document.createElement('canvas');
+  canvas.width = W * scale;
+  canvas.height = H * scale;
+  const ctx = canvas.getContext('2d');
   ctx.scale(scale, scale);
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, W, H);
 
+  // 見出し
   let y = P;
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
+  ctx.fillStyle = '#1a5c2e';
+  ctx.font = imgFont(20, true);
+  ctx.fillText(`${side === 'away' ? '先攻' : '後攻'}　${team.name}`, P, y + 20);
+  ctx.textAlign = 'right';
   ctx.fillStyle = '#5f6368';
-  ctx.font = imgFont(13);
-  ctx.fillText(meta, P, y + 14);
+  ctx.font = imgFont(12);
+  ctx.fillText(`${g.date || ''}　${g.tournament || ''}`.trim(), W - P, y + 14);
+  ctx.fillText(statusLabel(e), W - P, y + 30);
+  ctx.textAlign = 'left';
   ctx.fillStyle = '#1a1a1a';
-  ctx.font = imgFont(22, true);
-  ctx.fillText(score, P, y + 48);
-  y += titleH;
-  y += drawTable(ctx, P, y, line) + gap;
+  ctx.font = imgFont(15, true);
+  ctx.fillText(`${g.awayTeam.name} ${e.total('away')} - ${e.total('home')} ${g.homeTeam.name}`, P, y + 46);
+  y += 62;
+  y += drawTable(ctx, P, y, line) + 16;
 
-  const section = (text) => {
-    ctx.fillStyle = '#1a5c2e';
-    ctx.fillRect(P, y + 6, 5, 20);
-    ctx.font = imgFont(16, true);
+  // スコアブック本体
+  const gx = P;
+  const statX = gx + leftW + cols.length * SB.cell;
+  ctx.fillStyle = '#1a5c2e';
+  ctx.fillRect(gx, y, gridW, SB.headH);
+  ctx.font = imgFont(12, true);
+  ctx.fillStyle = '#fff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const hy = y + SB.headH / 2;
+  ctx.fillText('打順', gx + SB.orderW / 2, hy);
+  ctx.fillText('守備', gx + SB.orderW + SB.posW / 2, hy);
+  ctx.fillText('選手', gx + SB.orderW + SB.posW + nameW / 2, hy);
+  cols.forEach((col, i) => ctx.fillText(`${col.inning}回`, gx + leftW + i * SB.cell + SB.cell / 2, hy));
+  SB_STATS.forEach(([label], i) => ctx.fillText(label, statX + i * SB.statW + SB.statW / 2, hy));
+
+  const gy = y + SB.headH;
+  const grid = (x1, y1, w, h) => { ctx.strokeStyle = '#a9a99a'; ctx.lineWidth = 1; ctx.strokeRect(x1 + 0.5, y1 + 0.5, w, h); };
+  for (let i = 0; i < slots; i++) {
+    const ry = gy + i * SB.cell;
+    if (i % 2 === 1) { ctx.fillStyle = '#fafaf5'; ctx.fillRect(gx, ry, gridW, SB.cell); }
+    grid(gx, ry, SB.orderW, SB.cell);
+    grid(gx + SB.orderW, ry, SB.posW, SB.cell);
+    grid(gx + SB.orderW + SB.posW, ry, nameW, SB.cell);
+    ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#1a1a1a';
-    ctx.fillText(text, P + 12, y + 16);
-    y += secH;
-  };
-  section(`${side === 'away' ? '先攻' : '後攻'}　${e.team(side).name}　打撃`);
-  y += drawTable(ctx, P, y, sheet) + gap;
-  section(`${e.team(side).name}　投手`);
-  y += drawTable(ctx, P, y, pitch);
+    ctx.font = imgFont(15, true);
+    ctx.fillText(String(i + 1), gx + SB.orderW / 2, ry + SB.cell / 2);
+    const ens = entries[i];
+    const lh = Math.min(30, (SB.cell - 8) / ens.length);
+    ens.forEach((en, j) => {
+      const ly = ry + (SB.cell - lh * ens.length) / 2 + lh * j + lh / 2;
+      ctx.textAlign = 'center';
+      ctx.font = imgFont(13, true);
+      ctx.fillStyle = '#1a5c2e';
+      ctx.fillText(en.position ? String(en.position) : '', gx + SB.orderW + SB.posW / 2, ly);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = j < ens.length - 1 ? '#777' : '#1a1a1a';
+      ctx.font = imgFont(13, true);
+      ctx.fillText(en.name, gx + SB.orderW + SB.posW + 6, ly - (en.number && lh >= 26 ? 5 : 0), nameW - 10);
+      if (en.number && lh >= 26) {
+        ctx.font = imgFont(10);
+        ctx.fillStyle = '#777';
+        ctx.fillText(`#${en.number}`, gx + SB.orderW + SB.posW + 6, ly + 9);
+      }
+    });
+    cols.forEach((_, ci) => grid(gx + leftW + ci * SB.cell, ry, SB.cell, SB.cell));
+    SB_STATS.forEach(([, k], si) => {
+      grid(statX + si * SB.statW, ry, SB.statW, SB.cell);
+      ctx.textAlign = 'center';
+      ctx.font = imgFont(14);
+      ctx.fillStyle = '#1a1a1a';
+      ctx.fillText(String(slotStats[i][k]), statX + si * SB.statW + SB.statW / 2, ry + SB.cell / 2);
+    });
+  }
+  for (const c of pas) {
+    const ci = colOf.get(c.pa);
+    if (ci === undefined) continue;
+    drawPACell(ctx, gx + leftW + ci * SB.cell, gy + (c.play.order - 1) * SB.cell, e, c, lastOfHalf.has(c.pa));
+  }
 
+  // 下の集計（イニングごと）
+  const fy = gy + slots * SB.cell;
+  const innPas = (inn) => pas.filter(c => c.play.inning === inn);
+  const footer = [
+    ['安打', inn => innPas(inn).filter(c => HIT_TYPES.includes(c.play.type)).length],
+    ['四死球', inn => innPas(inn).filter(c => ['walk', 'hbp'].includes(c.play.type)).length],
+    ['残塁', inn => innPas(inn).filter(c => analyzeCell(e, c).lob).length],
+    ['得点', inn => inningValue(e, side, inn)]
+  ];
+  footer.forEach(([label, fn], ri) => {
+    const ry = fy + ri * SB.footH;
+    ctx.fillStyle = '#f4f4ee';
+    ctx.fillRect(gx, ry, leftW + cols.length * SB.cell, SB.footH);
+    grid(gx, ry, leftW, SB.footH);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = imgFont(12, true);
+    ctx.fillStyle = '#1a1a1a';
+    ctx.fillText(label, gx + leftW / 2, ry + SB.footH / 2);
+    for (let inn = 1; inn <= lastInning; inn++) {
+      const group = cols.filter(cl => cl.inning === inn);
+      const x1 = gx + leftW + group[0].start * SB.cell;
+      const w = group.length * SB.cell;
+      grid(x1, ry, w, SB.footH);
+      const played = inn < e.s.inning || inn === e.s.inning || e.s.gameOver;
+      const v = ri === 3 ? fn(inn) : (played && innPas(inn).length ? fn(inn) : '');
+      ctx.font = imgFont(13, ri === 3);
+      ctx.fillText(String(v), x1 + w / 2, ry + SB.footH / 2);
+    }
+  });
+  // 右下：チームの合計
+  SB_STATS.forEach(([, k], si) => {
+    const x1 = statX + si * SB.statW;
+    ctx.fillStyle = '#f4f4ee';
+    ctx.fillRect(x1, fy, SB.statW, 4 * SB.footH);
+    grid(x1, fy, SB.statW, 4 * SB.footH);
+    ctx.fillStyle = '#5f6368';
+    ctx.font = imgFont(10);
+    ctx.textAlign = 'center';
+    ctx.fillText('計', x1 + SB.statW / 2, fy + 12);
+    ctx.fillStyle = '#1a1a1a';
+    ctx.font = imgFont(15, true);
+    ctx.fillText(String(sum(slotStats.map(st => st[k]))), x1 + SB.statW / 2, fy + 2 * SB.footH + 6);
+  });
+  y = fy + 4 * SB.footH + 18;
+
+  // 投手
+  ctx.fillStyle = '#1a5c2e';
+  ctx.fillRect(P, y + 5, 5, 18);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = imgFont(15, true);
+  ctx.fillStyle = '#1a1a1a';
+  ctx.fillText(`${team.name}の投手`, P + 12, y + 14);
+  y += 30;
+  y += drawTable(ctx, P, y, pitch) + 14;
+
+  // 記号の説明
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.font = imgFont(11);
+  ctx.font = imgFont(10.5);
   ctx.fillStyle = '#5f6368';
-  ctx.fillText('●＝得点　○点＝打点　盗＝盗塁　/＝この打者でチェンジ', P, y + 24);
-  ctx.textAlign = 'right';
-  ctx.fillText('⚾ 野球スコアブック', W - P, y + 24);
-  return c;
+  legend.forEach((t, i) => ctx.fillText(t, P, y + 11 + i * 15));
+  return canvas;
+}
+
+function scorebookImagesHTML(e) {
+  return ['away', 'home'].map(side => {
+    const c = buildScorebookCanvas(e, side);
+    return `<div class="book-wrap"><img class="book-img" src="${c.toDataURL('image/png')}" style="width:${c.width / 2}px" alt="${side === 'away' ? '先攻' : '後攻'}のスコアブック"></div>`;
+  }).join('');
 }
 
 async function buildShareFiles(e) {
   const g = e.game;
-  const safe = (s) => String(s || '').replace(/[\\/:*?"<>|\s]+/g, '_');
   const files = [];
   for (const side of ['away', 'home']) {
-    const canvas = buildSheetCanvas(e, side);
+    const canvas = buildScorebookCanvas(e, side);
     const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
-    const name = `スコア_${safe(g.date)}_${side === 'away' ? '先攻' : '後攻'}_${safe(e.team(side).name)}.png`;
+    const name = `スコアブック_${safeName(g.date)}_${side === 'away' ? '先攻' : '後攻'}_${safeName(e.team(side).name)}.png`;
     files.push(new File([blob], name, { type: 'image/png' }));
   }
   return files;
@@ -878,7 +1168,7 @@ class App {
     $('btn-open-sub').addEventListener('click', () => { this.closeModal('modal-menu'); this.openSub(this.engine.s.isTop ? 'home' : 'away'); });
     $('btn-open-book').addEventListener('click', () => {
       this.closeModal('modal-menu');
-      $('book-view').innerHTML = '<p class="book-legend">●＝得点　○点＝打点　/＝この打者でチェンジ</p>' + bookHTML(this.engine, 'away') + bookHTML(this.engine, 'home');
+      $('book-view').innerHTML = '<p class="book-legend">横にスクロールできます。指で広げると拡大できます。</p>' + scorebookImagesHTML(this.engine);
       this.openModal('modal-book');
     });
     $('btn-end-game').addEventListener('click', () => {
@@ -1269,8 +1559,8 @@ class App {
         </section>`).join('')}
       <section class="card">
         <h3>スコアブック</h3>
-        <p class="book-legend">●＝得点　○点＝打点　/＝この打者でチェンジ</p>
-        ${bookHTML(e, 'away')}${bookHTML(e, 'home')}
+        <p class="book-legend">横にスクロールできます。指で広げると拡大できます。</p>
+        ${scorebookImagesHTML(e)}
       </section>
       <div class="summary-actions">
         <button class="btn btn-primary btn-large" id="btn-summary-share">📤 LINE・メールで送る</button>

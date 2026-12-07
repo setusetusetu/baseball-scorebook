@@ -415,15 +415,7 @@ button { font-family: inherit; cursor: pointer; }
 
 /* ===== スコアブック・結果 ===== */
 .book-wrap { overflow-x: auto; margin-bottom: 14px; -webkit-overflow-scrolling: touch; }
-.book-title { font-size: 15px; font-weight: 700; margin: 6px 0; }
-.book-table { border-collapse: collapse; font-size: 13px; }
-.book-table th, .book-table td { border: 1px solid #b9b9aa; padding: 5px 6px; text-align: center; white-space: nowrap; }
-.book-table th { background: var(--green); color: #fff; font-size: 12px; }
-.book-table td.name { text-align: left; position: sticky; left: 0; background: #fff; }
-.book-table td.cell { min-width: 58px; }
-.book-table td.cell .scored { color: #d32f2f; }
-.book-table td.cell .rbi { color: var(--muted); font-size: 11px; }
-.book-table tfoot td { background: #f4f4ee; font-weight: 700; }
+.book-img { display: block; max-width: none; border: 1px solid var(--border); border-radius: 6px; }
 .book-legend { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
 
 .summary-content { padding-bottom: 20px; }
