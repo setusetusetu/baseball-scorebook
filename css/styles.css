@@ -452,6 +452,18 @@ button { font-family: inherit; cursor: pointer; }
 .btn-mail { background: #e8eef8; color: #1a4f9c; }
 .btn-copy { background: #ececec; color: var(--text); }
 
+/* ===== 引き継ぎ・バックアップ ===== */
+.data-card { margin-top: 24px; }
+.data-card h2 { font-size: 15px; color: var(--muted); margin-bottom: 4px; }
+.data-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.data-buttons .btn { padding: 12px 6px; font-size: 14px; }
+.data-buttons .btn-secondary { margin-top: 0; }
+.file-chip { background: var(--bg); border-radius: 8px; padding: 10px 12px; font-size: 13px; word-break: break-all; }
+.notice { background: #fff6e0; color: #7a5b00; border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-top: 12px; line-height: 1.5; }
+.modal .guide-card { box-shadow: none; background: var(--bg); margin-top: 12px; }
+.guide-card ul { margin: 10px 0 0 18px; line-height: 1.7; }
+.import-text { width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 8px; font-size: 16px; font-family: inherit; }
+
 /* ===== トースト ===== */
 .toast {
   position: fixed;

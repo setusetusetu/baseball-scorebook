@@ -780,6 +780,48 @@ async function buildShareFiles(e) {
   return files;
 }
 
+// ===== 試合データの書き出し・読み込み（別のスマホへの引き継ぎ・バックアップ） =====
+const EXPORT_APP = 'baseball-scorebook';
+const safeName = (s) => String(s || '').replace(/[\\/:*?"<>|\s]+/g, '_');
+
+// LINEやAndroidの共有で弾かれにくいよう、中身はJSONでも .txt（text/plain）にする
+function makeExportFile(games, label) {
+  const data = { app: EXPORT_APP, version: 1, exportedAt: new Date().toISOString(), games };
+  return new File([JSON.stringify(data)], `スコアブック_データ_${safeName(label)}.txt`, { type: 'text/plain' });
+}
+
+function isValidGame(g) {
+  try {
+    if (!g || typeof g.id !== 'string' || !g.id || g.id.length > 64) return false;
+    if (!Number.isInteger(g.innings) || g.innings < 1 || g.innings > 15) return false;
+    for (const side of ['away', 'home']) {
+      const t = g[side + 'Team'];
+      if (!t || typeof t.name !== 'string' || !Array.isArray(t.players) || t.players.length < 1 || t.players.length > 20) return false;
+    }
+    const e = new GameEngine(g);
+    if (!Number.isInteger(e.s.inning) || e.s.inning < 1 || e.s.inning > 30) return false;
+    scoreboardHTML(e);
+    e.battingStats('away');
+    e.pitchingStats('home');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function parseImport(text) {
+  let data;
+  try { data = JSON.parse(String(text).trim()); } catch { data = null; }
+  if (!data || data.app !== EXPORT_APP || !Array.isArray(data.games)) {
+    throw new Error('このアプリのデータではないようです。「スコアブック_データ_〜」のファイルを選んでください。');
+  }
+  const games = data.games.filter(isValidGame);
+  if (!games.length) throw new Error('読み込める試合がありませんでした。ファイルが壊れている可能性があります。');
+  return games;
+}
+
+const gameLabel = (g) => `${g.date || ''}_${g.awayTeam.name}対${g.homeTeam.name}`;
+
 // ===== アプリ本体 =====
 class App {
   constructor() {
@@ -792,6 +834,8 @@ class App {
     this.toastTimer = null;
     this.bind();
     this.renderHome();
+    // ブラウザが空き容量のために記録を勝手に消さないよう依頼する（対応ブラウザのみ）
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   }
 
   show(screen) {
@@ -850,6 +894,14 @@ class App {
     $('btn-share-images').addEventListener('click', () => this.shareImages());
     $('btn-save-images').addEventListener('click', () => this.saveImages());
     $('btn-copy-text').addEventListener('click', () => this.copyText());
+
+    $('btn-open-export').addEventListener('click', () => { this.closeModal('modal-menu'); this.exportGame(this.engine.game.id); });
+    $('btn-backup-all').addEventListener('click', () => this.exportAll());
+    $('btn-export-share').addEventListener('click', () => this.shareExport());
+    $('btn-export-save').addEventListener('click', () => this.saveExport());
+    $('btn-open-import').addEventListener('click', () => this.openImport());
+    $('input-import-file').addEventListener('change', (ev) => { const f = ev.target.files[0]; if (f) this.importFromFile(f); });
+    $('btn-import-text').addEventListener('click', () => this.importText($('import-text').value));
 
     document.querySelectorAll('#sub-team-seg .seg-btn').forEach(b => b.addEventListener('click', () => this.openSub(b.dataset.side)));
     $('btn-sub-save').addEventListener('click', () => this.saveSub());
@@ -1222,9 +1274,11 @@ class App {
       </section>
       <div class="summary-actions">
         <button class="btn btn-primary btn-large" id="btn-summary-share">📤 LINE・メールで送る</button>
+        <button class="btn btn-secondary" id="btn-summary-export">📦 試合データを別のスマホに渡す</button>
         <button class="btn btn-secondary" id="btn-reopen">記録画面に戻る（修正する）</button>
       </div>`;
     $('btn-summary-share').addEventListener('click', () => this.openShare(e));
+    $('btn-summary-export').addEventListener('click', () => this.exportGame(game.id));
     $('btn-reopen').addEventListener('click', () => this.openGame(game.id));
     this.show('summary');
   }
@@ -1276,6 +1330,105 @@ class App {
       this.toast('コピーしました<small>LINEやメールに貼り付けてください</small>');
     } catch {
       prompt('下の文字をコピーしてください', this.shareText);
+    }
+  }
+
+  // ===== データを渡す・バックアップ =====
+  exportGame(id) {
+    const g = this.storage.get(id);
+    this.openExport([g], gameLabel(g), {
+      title: '試合データを別のスマホに渡す',
+      desc: 'このファイルを送ると、受け取った人のスマホで続きを記録したり、結果を見たりできます。',
+      warn: g.status !== 'finished'
+    });
+  }
+
+  exportAll() {
+    const games = this.storage.getAll();
+    if (!games.length) { this.toast('保存された試合がありません'); return; }
+    this.openExport(games, `全${games.length}試合_${new Date().toLocaleDateString('sv-SE')}`, {
+      title: '全試合をバックアップ',
+      desc: `${games.length}試合をまとめて1つのファイルにします。LINEのKeepや自分あてのメールに送っておけば、スマホを替えたときも読み込めます。`,
+      warn: false
+    });
+  }
+
+  openExport(games, label, opt) {
+    this.exportFile = makeExportFile(games, label);
+    $('export-title').textContent = opt.title;
+    $('export-desc').textContent = opt.desc;
+    $('export-file-name').textContent = `${this.exportFile.name}（${Math.max(1, Math.round(this.exportFile.size / 1024))}KB）`;
+    $('export-warn').classList.toggle('hidden', !opt.warn);
+    const canShare = !!(navigator.canShare && navigator.canShare({ files: [this.exportFile] }));
+    $('btn-export-share').classList.toggle('hidden', !canShare);
+    this.openModal('modal-export');
+  }
+
+  async shareExport() {
+    try {
+      await navigator.share({ files: [this.exportFile], title: this.exportFile.name });
+    } catch (err) {
+      if (err.name !== 'AbortError') this.toast('送れませんでした<small>「ファイルとして保存」してから送ってください</small>', 2600);
+    }
+  }
+
+  saveExport() {
+    const url = URL.createObjectURL(this.exportFile);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = this.exportFile.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    this.toast('保存しました<small>ファイルアプリやダウンロードから送れます</small>', 2400);
+  }
+
+  openImport() {
+    $('input-import-file').value = '';
+    $('import-text').value = '';
+    $('import-error').classList.add('hidden');
+    this.openModal('modal-import');
+  }
+
+  async importFromFile(file) {
+    if (file.size > 5 * 1024 * 1024) { this.showImportError('ファイルが大きすぎます。'); return; }
+    this.importText(await file.text());
+  }
+
+  showImportError(msg) {
+    $('import-error').textContent = msg;
+    $('import-error').classList.remove('hidden');
+  }
+
+  importText(text) {
+    let games;
+    try { games = parseImport(text); } catch (err) { this.showImportError(err.message); return; }
+
+    const existing = new Map(this.storage.getAll().map(g => [g.id, g]));
+    const dup = games.filter(g => existing.has(g.id));
+    let skip = new Set();
+    if (dup.length) {
+      const list = dup.slice(0, 3).map(g => {
+        const sc = g.engine?.state?.scores;
+        return `・${g.awayTeam.name} vs ${g.homeTeam.name}（${g.date || ''}）${sc ? ` ${sum(sc.away)}-${sum(sc.home)}` : ''}`;
+      }).join('\n') + (dup.length > 3 ? `\nほか${dup.length - 3}試合` : '');
+      const ok = confirm(`このスマホにも同じ試合があります。\n${list}\n\n受け取ったデータで上書きしますか？\n（「キャンセル」なら、新しい試合だけ読み込みます）`);
+      if (!ok) skip = new Set(dup.map(g => g.id));
+    }
+    const toSave = games.filter(g => !skip.has(g.id));
+    if (!toSave.length) { this.closeModal('modal-import'); this.toast('読み込みませんでした'); return; }
+    // 古い順に保存して、一覧が新しい順に並ぶようにする
+    [...toSave].reverse().forEach(g => this.storage.save(g));
+    this.closeModal('modal-import');
+
+    if (toSave.length === 1) {
+      const g = toSave[0];
+      this.toast(`読み込みました<small>${esc(g.awayTeam.name)} vs ${esc(g.homeTeam.name)}</small>`, 2000);
+      if (g.status === 'finished') this.showSummary(g.id); else this.openGame(g.id);
+    } else {
+      this.renderHome();
+      this.toast(`${toSave.length}試合を読み込みました`, 2000);
     }
   }
 

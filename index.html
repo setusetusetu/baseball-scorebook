@@ -33,6 +33,15 @@
         <h2>保存された試合</h2>
         <div id="game-list" class="game-list"></div>
       </section>
+
+      <section class="data-card">
+        <h2>データの引き継ぎ・バックアップ</h2>
+        <p class="hint">別のスマホから送られた試合データを読み込めます。記録はこのスマホの中だけにあるので、ときどきバックアップしておくと安心です。</p>
+        <div class="data-buttons">
+          <button class="btn btn-primary" id="btn-open-import">📥 データを読み込む</button>
+          <button class="btn btn-secondary" id="btn-backup-all">📦 全試合をバックアップ</button>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -290,6 +299,7 @@
       <button class="btn btn-menu-item" id="btn-open-sub">🔄 選手交代・守備位置の変更</button>
       <button class="btn btn-menu-item" id="btn-open-book">📖 スコアブックを見る</button>
       <button class="btn btn-menu-item" id="btn-open-share">📤 途中経過をLINE・メールで送る</button>
+      <button class="btn btn-menu-item" id="btn-open-export">📦 記録係を交代する（データを別のスマホに渡す）</button>
       <button class="btn btn-menu-item danger" id="btn-end-game">🏁 試合を終了する（コールド・時間切れ等）</button>
       <button class="btn btn-cancel" data-close="modal-menu">閉じる</button>
     </div>
@@ -338,6 +348,51 @@
         <button class="btn btn-copy" id="btn-copy-text">コピー</button>
       </div>
       <button class="btn btn-cancel" data-close="modal-share">閉じる</button>
+    </div>
+  </div>
+
+  <!-- ========== データを渡す ========== -->
+  <div id="modal-export" class="modal hidden">
+    <div class="modal-content">
+      <h3 id="export-title">試合データを渡す</h3>
+      <p class="modal-desc" id="export-desc"></p>
+      <div class="file-chip" id="export-file-name"></div>
+      <button class="btn btn-primary btn-block" id="btn-export-share">📤 LINE・メールなどで送る</button>
+      <button class="btn btn-secondary" id="btn-export-save">⬇ ファイルとして保存</button>
+      <p class="notice hidden" id="export-warn">⚠ 渡したあとは、受け取った人が続きを記録してください。2台で同時に記録すると内容が合わなくなります。</p>
+      <details class="guide-card">
+        <summary>受け取った人の読み込み方</summary>
+        <ol>
+          <li>LINEなどで届いたファイルを開き、「保存」（iPhoneは共有ボタン →「"ファイル"に保存」）を選ぶ</li>
+          <li>このアプリを開き、ホーム画面の「📥 データを読み込む」をタップ</li>
+          <li>「ファイルを選ぶ」で、保存したファイルを選ぶ（Androidは「ダウンロード」の中にあります）</li>
+        </ol>
+      </details>
+      <button class="btn btn-cancel" data-close="modal-export">閉じる</button>
+    </div>
+  </div>
+
+  <!-- ========== データを読み込む ========== -->
+  <div id="modal-import" class="modal hidden">
+    <div class="modal-content">
+      <h3>データを読み込む</h3>
+      <p class="modal-desc">送られてきた「スコアブック_データ_〜.txt」を選んでください。</p>
+      <label class="btn btn-primary btn-block btn-file">
+        📂 ファイルを選ぶ
+        <input type="file" id="input-import-file" accept=".txt,.json,text/plain,application/json" hidden>
+      </label>
+      <details class="guide-card">
+        <summary>LINEで受け取ったファイルが見つからないとき</summary>
+        <ul>
+          <li><b>iPhone</b>：LINEのトークでファイルをタップ → 共有ボタン →「"ファイル"に保存」。その後「ファイルを選ぶ」で保存した場所を開きます</li>
+          <li><b>Android</b>：LINEのトークでファイルをタップして保存 →「ファイルを選ぶ」→「ダウンロード」を開きます</li>
+        </ul>
+      </details>
+      <p class="share-sub">または、データの文字を貼り付け</p>
+      <textarea id="import-text" class="import-text" rows="3" placeholder="ファイルの中身（{&quot;app&quot;:&quot;baseball-scorebook&quot; で始まる文字）を貼り付け"></textarea>
+      <button class="btn btn-secondary" id="btn-import-text">貼り付けたデータを読み込む</button>
+      <p class="form-error hidden" id="import-error"></p>
+      <button class="btn btn-cancel" data-close="modal-import">閉じる</button>
     </div>
   </div>
 
